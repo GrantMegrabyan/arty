@@ -1,4 +1,5 @@
 import re
+import threading
 import time
 from collections.abc import Sequence
 from contextlib import suppress
@@ -39,6 +40,8 @@ MAX_COLOURED = 20_000
 SECONDS_TO_COLOUR = 2.0
 SECONDS_FOR_INLINE = 10.0
 MAX_ADDRESSES = 4 * 1024 * 1024
+MAX_BLOCK_TOKENS = 500_000
+RENDERING = threading.Lock()
 
 
 class TooSlow(Exception):
@@ -52,6 +55,17 @@ class Budget:
     def check(self) -> None:
         if time.thread_time() > self.end:
             raise TooSlow
+
+
+class TooMany(Exception):
+    pass
+
+
+class BlockTokens(list[Token]):
+    def append(self, token: Token) -> None:
+        if len(self) >= MAX_BLOCK_TOKENS:
+            raise TooMany
+        super().append(token)
 
 
 class Html(RendererHTML):
@@ -83,7 +97,16 @@ class Parser(MarkdownIt):
 
 
 def render(markdown: str) -> str:
+    with RENDERING:
+        try:
+            return render_blocks(markdown)
+        except TooMany:
+            return f'<pre data-line="1"><code>{escape(markdown)}</code></pre>\n'
+
+
+def render_blocks(markdown: str) -> str:
     parser = Parser("js-default", renderer_cls=Html)
+    parser.core.ruler.before("block", "limit", limit_blocks)
     parser.core.ruler.at("inline", parse_inline)
     env: EnvType = {}
     tokens = parser.parse(markdown, env)
@@ -95,6 +118,10 @@ def render(markdown: str) -> str:
         if align:
             token.attrSet("class", f"align-{align}")
     return str(parser.renderer.render(tokens, parser.options, env))
+
+
+def limit_blocks(state: StateCore) -> None:
+    state.tokens = BlockTokens()
 
 
 def parse_inline(state: StateCore) -> None:
@@ -140,6 +167,8 @@ def tidy_links(tokens: Sequence[Token]) -> None:
                     token.attrs = {}
             if token.type == "link_open":
                 in_link = True
+                if IMAGE.fullmatch(str(token.attrs.get("href", ""))):
+                    del token.attrs["href"]
                 token.attrSet("rel", "noopener noreferrer")
             elif token.type == "link_close":
                 in_link = False

@@ -5,7 +5,7 @@ import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -151,7 +151,7 @@ def list_docs(call: Call) -> Answer:
         raise bad_request(f"limit must be {MAX_LIST} or less.")
     if "before" in call.query:
         at, _, doc_id = call.query["before"].partition("_")
-        if not re.fullmatch("[0-9TZ:-]{20}", at) or not docs.valid_id(doc_id):
+        if not valid_time(at) or not docs.valid_id(doc_id):
             raise bad_request("before must be the next of an earlier answer.")
         before = at, doc_id
     found = docs.find(call.db, query, before, limit + 1)
@@ -164,6 +164,13 @@ def list_docs(call: Call) -> Answer:
             "next": f"{page[-1]['updated_at']}_{page[-1]['id']}" if more else None,
         },
     )
+
+
+def valid_time(text: str) -> bool:
+    try:
+        return datetime.strptime(text, access.TIME).strftime(access.TIME) == text
+    except ValueError:
+        return False
 
 
 def read_doc(call: Call) -> Answer:

@@ -44,8 +44,8 @@ had, in SQLite's `user_version`, and gets the rest when the server starts.
 ## Showing a document
 
 `src/arty/render.py` turns Markdown into HTML. Documents are untrusted, so whatever comes from one must
-be escaped, and the tests check every tag and attribute against a short list. There is a limit on the
-time spent on one document, after which the rest is left plain.
+be escaped, and the tests check every tag and attribute against a short list. There are limits on
+the time and memory spent on one document. What goes over them is left plain.
 
 ## Adding a route
 

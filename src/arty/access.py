@@ -26,6 +26,7 @@ MAX_WAITING = 5
 MIN_PASSWORD = 12
 SCRYPT_COST = (2**15, 8, 3)
 MAX_NAME = 100
+TIME = "%Y-%m-%dT%H:%M:%SZ"
 
 
 class Who(Enum):
@@ -247,4 +248,4 @@ def digest(secret: str) -> str:
 
 
 def moment(ago: timedelta = timedelta(0)) -> str:
-    return (datetime.now(UTC) - ago).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (datetime.now(UTC) - ago).strftime(TIME)

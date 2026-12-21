@@ -55,8 +55,7 @@ def checked(markdown: str) -> Page:
         if tag == "a" and "href" in attrs:
             assert attrs["rel"] == "noopener noreferrer"
             scheme = re.match(r"[\x00-\x20]*([^/?#]*?):", attrs["href"] or "")
-            image = (attrs["href"] or "").startswith("data:image/png;")
-            assert scheme is None or image or scheme[1] in ("http", "https", "mailto"), attrs
+            assert scheme is None or scheme[1] in ("http", "https", "mailto"), attrs
         if tag == "img":
             assert (attrs["src"] or "").startswith("data:image/"), attrs
     return page
@@ -157,6 +156,11 @@ def test_an_image_from_elsewhere_is_a_link(address: str) -> None:
 def test_an_embedded_image_is_shown() -> None:
     assert checked(f"![A *dot*]({PIXEL})").all("img") == [{"src": PIXEL, "alt": "A dot"}]
     assert checked(f"[![A dot]({PIXEL})](https://example.com)").all("img")
+
+
+def test_an_embedded_image_is_no_address_for_a_link() -> None:
+    for markdown in (f"[x]({PIXEL})", f"<{PIXEL}>", f"[x]\n\n[x]: {PIXEL}"):
+        assert checked(markdown).all("a") == [{"rel": "noopener noreferrer"}]
 
 
 def test_table_columns_are_aligned_with_a_class() -> None:
@@ -279,6 +283,15 @@ def test_a_repeated_reference_does_not_grow_without_end() -> None:
     html = render(f"[a]: {address}\n\n" + "[a] ![a] " * 1000)
     assert len(html) < 2 * renderer.MAX_ADDRESSES
     assert checked(f"[a]: {address}\n\n" + "[a] ![a] " * 1000).text.split() == ["a"] * 2000
+
+
+def test_sparse_tables_do_not_grow_without_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(renderer, "MAX_BLOCK_TOKENS", 5000)
+    table = "|" + "a|" * 50 + "\n|" + "-|" * 50 + "\n" + "<b>\n" * 20 + "\n"
+    assert len(checked(table).all("tr")) == 21
+    page = checked(table * 5)
+    assert page.tags == [("pre", {"data-line": "1"}), ("code", {})]
+    assert page.text == table * 5 + "\n"
 
 
 @pytest.mark.parametrize("mark", [">", "- ", "* ", "[", "*a", "1. "])

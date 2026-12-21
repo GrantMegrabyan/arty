@@ -285,6 +285,8 @@ def test_search(agent: Api, clock: list[str], query: str, found: list[str]) -> N
     [
         *(f"/docs?limit={limit}" for limit in ("0", "201", "-1", "x", "1.5", "9" * 30)),
         *("/docs?before=x", "/docs?before=2026-01-31T14:30:00Z", "/docs?before=_a"),
+        *("/docs?before=00000000000000000000_a", "/docs?before=2026-02-30T14:30:00Z_a"),
+        *("/docs?before=2026-1-031T14:30:00Z_a", "/docs?before=2026-01-31T14:30:00Z_A"),
         *("/docs?q=" + "a+" * 101, "/docs?q=%ff"),
         *(f"/docs/1?version={version}" for version in ("0", "-1", "x", "%D9%A1", "9" * 30)),
         *("/docs/1?html=2", "/docs/1?html=true"),
