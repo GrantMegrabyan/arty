@@ -15,7 +15,13 @@ arty = "arty.cli:main"
 Source = "https://github.com/GrantMegrabyan/arty"
 
 [dependency-groups]
-dev = ["mypy", "pytest", "ruff", "types-pygments"]
+dev = [
+    "mypy",
+    "playwright>=1.66.1",
+    "pytest",
+    "ruff",
+    "types-pygments",
+]
 
 [build-system]
 requires = ["uv_build>=0.11.19,<0.15"]

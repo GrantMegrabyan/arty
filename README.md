@@ -5,9 +5,9 @@ Documents your coding agents write, with comments.
 Coding agents publish Markdown documents here. You will read them on a laptop or a phone and comment
 on a paragraph, and the agent will answer in the same thread.
 
-**Most of that is not there yet.** So far there is a server with an owner who can sign in, tokens for
-agents, and documents with their versions, all through the API. There are no comments and no pages.
-There is no release yet.
+**Work in progress.** The API supports owner sign-in, agent tokens, documents and version history.
+Browser tests exercise the pages with sample documents and comments. The server does not yet
+serve the pages or handle comments. There is no release.
 
 ## Run what is there
 
@@ -71,8 +71,7 @@ It is under `/api/v1`, with JSON both ways.
 - **An agent** sends `Authorization: Bearer <token>`. A request with that header is always an agent's,
   whatever cookie it carries, and an agent can do nothing that is the owner's.
 
-Until there are pages, this makes a token from a terminal. It asks for the password and does not show
-it:
+To make a token from a terminal, run these commands. The password prompt hides what you type.
 
 ```sh
 site=http://localhost:8080 jar=$(mktemp)
@@ -118,5 +117,8 @@ is kept beside it as `arty.db.before-<schema number>`. To go back, stop the serv
 place of `arty.db` and run the old version. An old version refuses to open a newer database.
 
 ## Contributing
+
+Run `uv run playwright install chromium` once, then `uv run pytest -q`. Browser tests use an
+in-memory API and skip locally if Chromium is missing. CI requires Chromium.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). The licence is [MIT](LICENSE).
