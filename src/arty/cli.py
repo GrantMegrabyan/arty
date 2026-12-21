@@ -109,7 +109,7 @@ def restore(source: Path) -> None:
         sys.exit(f"arty: {database.absolute()} was not replaced: {error}")
     print(f"Restored {database.absolute()} from {source.absolute()}.")
     if kept:
-        print(f"The database from before is {kept.absolute()}.")
+        print(f"What was there before is kept as {kept.absolute()}.")
     print(
         "The password, sign-ins and tokens are those of the backup."
         " If you have changed the password or revoked a token since, do it again."

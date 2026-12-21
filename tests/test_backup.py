@@ -160,6 +160,22 @@ def other_program(path: Path) -> None:
         connection.execute("PRAGMA user_version = 3")
 
 
+def only_an_epoch(path: Path) -> None:
+    path.unlink()
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("CREATE TABLE meta (id INTEGER PRIMARY KEY, epoch TEXT)")
+        connection.execute("INSERT INTO meta VALUES (1, '0123456789abcdef')")
+        connection.commit()
+        connection.execute(f"PRAGMA user_version = {len(db.MIGRATIONS)}")
+
+
+def fixed_epoch(path: Path) -> None:
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(
+            "CREATE TRIGGER fixed BEFORE UPDATE ON meta BEGIN SELECT RAISE(IGNORE); END"
+        )
+
+
 def broken_reference(path: Path) -> None:
     with closing(sqlite3.connect(path, isolation_level=None)) as connection:
         connection.execute("INSERT INTO sessions VALUES ('x', 9, 'T', 'T')")
@@ -176,6 +192,8 @@ def cut_short(path: Path) -> None:
         (lambda path: path.write_bytes(b""), "not a database of arty"),
         (lambda path: path.write_bytes(b"not a database" * 1000), "not a database"),
         (other_program, "not a database of arty"),
+        (only_an_epoch, "not a database of arty"),
+        (fixed_epoch, "not a database of arty"),
         (cut_short, "damaged|malformed"),
         (damage, "damaged"),
         (broken_reference, "damaged"),
@@ -195,8 +213,43 @@ def test_a_bad_backup_changes_nothing(
     assert names(client.path.parent) == ["arty.db"]
 
 
-def test_a_backup_from_an_older_schema(client: Client, run: Run, saved: Path) -> None:
-    db.upgrade(saved, db.MIGRATIONS[:1])
+def test_other_files_are_left_alone(client: Client, run: Run, saved: Path, agent: Api) -> None:
+    agent.publish("a")
+    beside = saved.with_name("saved.db.unfinished")
+    beside.write_text("another")
+    run("backup", saved)
+    assert beside.read_text() == "another"
+    source = client.path.with_name("arty.db.unfinished")
+    saved.replace(source)
+    client.path.unlink()
+    run("restore", source)
+    assert ids(client.path) == ids(source) == ["a"]
+
+
+def test_backups_to_one_file_at_the_same_time(client: Client, saved: Path, agent: Api) -> None:
+    agent.publish("a", "Text " * 100_000)
+    failed: list[BaseException] = []
+
+    def save() -> None:
+        try:
+            for _ in range(5):
+                db.backup(client.path, saved)
+        except BaseException as error:
+            failed.append(error)
+
+    savers = [threading.Thread(target=save) for _ in range(4)]
+    for saver in savers:
+        saver.start()
+    for saver in savers:
+        saver.join()
+    assert failed == []
+    assert ids(saved) == ["a"]
+    assert names(saved.parent) == ["saved.db"]
+
+
+@pytest.mark.parametrize("start", range(1, len(db.MIGRATIONS)))
+def test_a_backup_from_an_older_schema(client: Client, run: Run, saved: Path, start: int) -> None:
+    db.upgrade(saved, db.MIGRATIONS[:start])
     run("restore", saved)
     db.upgrade(client.path)
     assert client.rows("PRAGMA user_version") == [(len(db.MIGRATIONS),)]
@@ -224,8 +277,9 @@ def test_restore_when_the_database_is_lost(
         assert not journal.exists()
 
 
+@pytest.mark.parametrize("lost", [False, True])
 def test_restore_after_a_write_was_cut_off(
-    client: Client, run: Run, saved: Path, agent: Api
+    client: Client, run: Run, saved: Path, agent: Api, lost: bool
 ) -> None:
     agent.publish("a", "Text " * 10_000)
     run("backup", saved)
@@ -241,13 +295,18 @@ def test_restore_after_a_write_was_cut_off(
     )
     subprocess.run([sys.executable, "-c", code, str(client.path)], check=True)
     assert client.path.with_name("arty.db-journal").exists()
+    kept = client.path.with_name("arty.db.before-restore-1")
+    if lost:
+        client.path.replace(kept.with_name("aside"))
 
     run("restore", saved)
 
-    kept = client.path.with_name("arty.db.before-restore-1")
-    assert names(client.path.parent) == ["arty.db", kept.name]
     assert ids(client.path) == ["a"]
+    if lost:
+        assert names(client.path.parent) == ["arty.db", f"{kept.name}-journal", "aside"]
+        kept.with_name("aside").replace(kept)
     assert ids(kept) == ["a", "b"]
+    assert names(client.path.parent) == ["arty.db", kept.name]
     for path in (client.path, kept):
         with closing(db.connect(path)) as connection:
             db.check(connection, path)

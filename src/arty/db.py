@@ -1,6 +1,7 @@
 import os
 import shutil
 import sqlite3
+import tempfile
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from itertools import count
@@ -123,11 +124,24 @@ def too_new(path: Path, current: int, wanted: int) -> NewerDatabaseError:
     )
 
 
-def copy(
-    path: Path, target: Path, finish: Callable[[sqlite3.Connection], None] | None = None
-) -> None:
+def copy(path: Path, target: Path) -> None:
     unfinished = target.with_name(f"{target.name}.unfinished")
     unfinished.unlink(missing_ok=True)
+    copy_through(unfinished, path, target)
+
+
+def copy_checked(path: Path, target: Path, finish: Callable[[sqlite3.Connection], None]) -> None:
+    file, unfinished = tempfile.mkstemp(".unfinished", f"{target.name}.", target.absolute().parent)
+    os.close(file)
+    copy_through(Path(unfinished), path, target, finish)
+
+
+def copy_through(
+    unfinished: Path,
+    path: Path,
+    target: Path,
+    finish: Callable[[sqlite3.Connection], None] | None = None,
+) -> None:
     try:
         with (
             closing(connect(path)) as source,
@@ -144,7 +158,7 @@ def copy(
 def backup(path: Path, target: Path) -> None:
     if target.exists() and path.exists() and target.samefile(path):
         raise BadDatabaseError(f"{target} is the database itself. Name another file.")
-    copy(path, target, lambda copied: check(copied, path))
+    copy_checked(path, target, lambda copied: check(copied, path))
 
 
 def restore(source: Path, path: Path) -> Path | None:
@@ -157,7 +171,7 @@ def restore(source: Path, path: Path) -> Path | None:
         kept = keep(path)
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    copy(source, path, finish)
+    copy_checked(source, path, finish)
     return kept
 
 
@@ -166,7 +180,11 @@ def check(db: sqlite3.Connection, path: Path) -> None:
         current = schema_number(db)
         if current > len(MIGRATIONS):
             raise too_new(path, current, len(MIGRATIONS))
-        if current < 1 or db.execute("SELECT epoch FROM meta").fetchone() is None:
+        if (
+            current < 1
+            or schema(db) != schema_after(MIGRATIONS[:current])
+            or db.execute("SELECT epoch FROM meta").fetchone() is None
+        ):
             raise BadDatabaseError(f"{path} is not a database of arty.")
         sound = db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         if not sound or db.execute("PRAGMA foreign_key_check").fetchone():
@@ -175,9 +193,40 @@ def check(db: sqlite3.Connection, path: Path) -> None:
         raise BadDatabaseError(f"{path} is damaged or not a database of arty: {error}.") from error
 
 
+def schema(db: sqlite3.Connection) -> set[tuple[str, str, str]]:
+    sql = "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite!_%' ESCAPE '!'"
+    return set(db.execute(sql))
+
+
+def schema_after(migrations: Sequence[Migration]) -> set[tuple[str, str, str]]:
+    with closing(sqlite3.connect(":memory:", isolation_level=None)) as db:
+        for migration in migrations:
+            for statement in migration:
+                db.execute(statement)
+        return schema(db)
+
+
 def keep(path: Path) -> Path | None:
-    if not path.exists():
-        return None
+    if path.exists():
+        roll_back_unfinished_writes(path)
+    names = (path.with_name(f"{path.name}.before-restore-{n}") for n in count(1))
+    kept = next(name for name in names if not any(file.exists() for file in with_journals(name)))
+    if path.exists():
+        with path.open("rb") as current, kept.open("xb") as saved:
+            shutil.copyfileobj(current, saved)
+            saved.flush()
+            os.fsync(saved.fileno())
+    for file, saved_file in zip(with_journals(path), with_journals(kept), strict=True):
+        if file != path and file.exists():
+            file.replace(saved_file)
+    return next((file for file in with_journals(kept) if file.exists()), None)
+
+
+def with_journals(path: Path) -> list[Path]:
+    return [path.with_name(path.name + suffix) for suffix in ("", "-journal", "-wal", "-shm")]
+
+
+def roll_back_unfinished_writes(path: Path) -> None:
     try:
         with closing(connect(path)) as db:
             db.execute("BEGIN EXCLUSIVE")
@@ -186,13 +235,3 @@ def keep(path: Path) -> Path | None:
         raise
     except sqlite3.DatabaseError:
         pass
-    names = (path.with_name(f"{path.name}.before-restore-{n}") for n in count(1))
-    kept = next(name for name in names if not name.exists())
-    with path.open("rb") as current, kept.open("xb") as saved:
-        shutil.copyfileobj(current, saved)
-        saved.flush()
-        os.fsync(saved.fileno())
-    journal = path.with_name(f"{path.name}-journal")
-    if journal.exists():
-        journal.replace(kept.with_name(f"{kept.name}-journal"))
-    return kept
