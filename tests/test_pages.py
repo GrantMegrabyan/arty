@@ -105,6 +105,7 @@ def test_threads(page: Page, server: Server) -> None:
     page.get_by_text("Reopen").click()
     page.wait_for_event("load")
     assert ("PATCH", "threads/3", {"resolved": False}) in server.calls
+    page.get_by_label("Close discussion").click()
     page.locator("footer .excerpt").last.click()
     expect(page.locator("aside a")).to_have_attribute("href", "?version=1")
     page.locator("textarea").fill("Still relevant")
@@ -233,3 +234,53 @@ def test_draft_after_publish(page: Page, server: Server) -> None:
     page.wait_for_event("load")
     data = next(data for method, _, data in server.calls if method == "POST")
     assert data["version"] == 1 and data["line"] == 12 and data["body"] == "Edited"
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_keep_place(page: Page, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(BASE + "/d/river")
+    paragraph = page.locator('[data-line="80"]')
+    paragraph.scroll_into_view_if_needed()
+    page.reload()
+    expect(paragraph).to_be_in_viewport()
+    paragraph.click()
+    page.locator("textarea").fill("This far down")
+    page.locator(".primary").click()
+    expect(page.locator("aside section")).to_contain_text("This far down")
+    expect(paragraph).to_be_in_viewport(ratio=1)
+    page.reload()
+    expect(page.locator("aside section")).to_contain_text("This far down")
+    expect(paragraph).to_be_in_viewport()
+
+
+def test_step_by_keyboard(page: Page) -> None:
+    page.goto(BASE + "/d/river")
+    page.get_by_label("Next thread").press("Enter")
+    page.keyboard.press("Enter")
+    expect(page.locator(".selected")).to_have_attribute("data-line", "5")
+    expect(page.get_by_label("Next thread")).to_be_focused()
+    page.get_by_text("Thread 2").press("Enter")
+    expect(page.get_by_text("Thread 2")).to_be_focused()
+
+
+def test_refresh_with_fragment(page: Page, server: Server) -> None:
+    page.goto(BASE + "/d/river#part")
+    page.locator(".mark").first.wait_for()
+    server.fail = "docs/river"
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_text("Try again shortly.")).to_be_visible()
+    server.fail = ""
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_text("Try again shortly.")).to_have_count(0)
+    server.html += "<p>New passage</p>"
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.get_by_text("Document updated", exact=False).click()
+    expect(page.get_by_text("New passage")).to_be_visible()
+
+
+def test_proxy_failure(page: Page, server: Server) -> None:
+    server.fail = "proxy"
+    page.goto(BASE)
+    expect(page.get_by_role("alert")).to_contain_text("Please try again")
+    expect(page.get_by_text("Retry")).to_be_visible()

@@ -1,5 +1,6 @@
 """An in-memory server for Playwright. All requests stay in the browser test."""
 
+from html import escape
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -111,7 +112,9 @@ class Server:
         data = request.post_data_json or {}
         self.calls.append((method, path, data))
         query = parse_qs(url.query)
-        if self.fail == path:
+        if self.fail == "proxy" and path == "docs":
+            route.fulfill(status=502, body="<html>Bad gateway</html>")
+        elif self.fail == path:
             route.fulfill(
                 status=429, json={"error": {"code": "busy", "message": "Try again shortly."}}
             )
@@ -154,6 +157,21 @@ class Server:
                     json=dict(id=2, agent=data["agent"], created_at=AT, token="sample only"),
                 )
         elif path.startswith("threads/") or path.endswith("/threads"):
-            route.fulfill(status=200 if method == "PATCH" else 201, json=self.threads[0])
+            if path.endswith("/threads"):
+                item = thread(
+                    100 + len(self.threads),
+                    data.get("line"),
+                    "same" if "line" in data else "document",
+                )
+                item["comments"] = []
+                self.threads.append(item)
+            else:
+                item = next(t for t in self.threads if t["id"] == path.split("/")[1])
+            item["resolved"] = data.get("resolved", False)
+            if method == "POST":
+                item["comments"].append(
+                    dict(id="new", by=SAM, at=AT, body=data["body"], html=escape(data["body"]))
+                )
+            route.fulfill(status=200 if method == "PATCH" else 201, json=item)
         else:
             route.fulfill(status=404, json={"error": {"message": "Missing."}})

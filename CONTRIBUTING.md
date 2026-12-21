@@ -24,7 +24,9 @@ uv run mypy --strict
 uv run pytest
 ```
 
-The tests use temporary databases and need no network once `uv sync` has fetched the packages.
+Run `uv run playwright install chromium` once for the page tests. They skip locally if Chromium
+is missing and are required in CI. Once the packages and browser are installed, tests use temporary
+databases and need no network.
 A change in behaviour comes with a test.
 
 ## Changing the database

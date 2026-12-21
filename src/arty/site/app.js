@@ -48,8 +48,10 @@ export async function api(path, method = "GET", data = {}) {
         signIn()
         throw Error("Please sign in.")
     }
-    const result = await response.json()
-    if (!response.ok) throw Error(result.error.message)
+    const result = await response.json().catch(() => null)
+    if (!response.ok || !result) {
+        throw Error(result?.error?.message || "The server couldn’t complete this request. Please try again.")
+    }
     return result
 }
 
@@ -112,11 +114,11 @@ function library() {
     const more = button("Load more", load)
     main.append(el("h1", "", "Documents"), search, rows, error, more)
     let before
-    function load() {
-        run(more, error, async () => {
+    async function load() {
+        await run(more, error, async () => {
             const query = new URLSearchParams({q: params.get("q") || ""})
             if (before) query.set("before", before)
-            more.textContent = "Retry"
+            more.textContent = "Loading…"
             const {docs, next} = await api("docs?" + query)
             more.textContent = "Load more"
             for (const d of docs) {
@@ -133,6 +135,7 @@ function library() {
             if (!rows.childElementCount) rows.append(el("p", "empty",
                 input.value ? "No matches. Try fewer words." : "No documents yet."))
         })
+        if (error.textContent) more.textContent = "Retry"
     }
     load()
 }

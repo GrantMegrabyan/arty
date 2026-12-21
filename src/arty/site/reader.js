@@ -54,12 +54,12 @@ export async function reader(id) {
     const query = new URLSearchParams({html: "1"})
     if (params.has("version")) query.set("version", params.get("version"))
     const url = path + "?" + query
-    const [doc, history] = await Promise.all([api(url), api(path + "/versions")])
+    const [doc, revisions] = await Promise.all([api(url), api(path + "/versions")])
     const old = doc.version !== doc.latest
     document.title = doc.title + " · arty"
     const versions = el("select")
     versions.ariaLabel = "Version"
-    for (const v of history.versions) {
+    for (const v of revisions.versions) {
         versions.add(new Option("v" + v.n, v.n, false, v.n === doc.version))
     }
     versions.onchange = () => location.assign(location.pathname + "?version=" + versions.value)
@@ -126,6 +126,8 @@ export async function reader(id) {
         const i = visible.indexOf(current)
         openThread(visible[i < 0 ? (direction > 0 ? 0 : visible.length - 1) :
             (i + direction + visible.length) % visible.length])
+        const control = direction > 0 ? next : prev
+        control.focus({preventScroll:true})
     }
     function openThread(t) {
         open(lineOf(t), t)
@@ -242,7 +244,10 @@ export async function reader(id) {
         if (related.length > 1 || related.length && !t) {
             const tabs = el("div", "tabs")
             related.forEach((other,i) => tabs.append(button("Thread " + (i+1),
-                () => openThread(other), t === other ? "active" : "")))
+                () => {
+                    openThread(other)
+                    sheet.querySelector(".active")?.focus({preventScroll:true})
+                }, t === other ? "active" : "")))
             body.append(tabs)
         }
         if (t) {
@@ -290,7 +295,8 @@ export async function reader(id) {
             busy = field.disabled = control.disabled = true
             warning.replaceChildren()
             try {
-                await action()
+                const result = await action()
+                restoreThread = result.resolved ? null : result.id
                 location.reload()
             } catch (e) {
                 warning.textContent = e.message
@@ -300,8 +306,9 @@ export async function reader(id) {
         }
         function post() {
             change(send, async () => {
-                await api(target + (t ? "/comments" : "/threads"), "POST", draft)
+                const result = await api(target + (t ? "/comments" : "/threads"), "POST", draft)
                 sessionStorage.removeItem(storage)
+                return result
             })
         }
         if (t) {
@@ -312,16 +319,42 @@ export async function reader(id) {
         sheet.append(el("div", "composer", warning, field, send))
     }
 
+    // The document arrives after load, too late for native scroll restoration.
+    history.scrollRestoration = "manual"
+    const place = "reading-place"
+    let restoreThread
+    window.addEventListener("pagehide", () => {
+        sessionStorage.setItem(place, JSON.stringify({
+            url, y: scrollY, resolved: toggle.checked,
+            thread: busy ? restoreThread : sheet.hidden ? null : current?.id
+        }))
+    })
+    const saved = JSON.parse(sessionStorage.getItem(place) || "null")
+    sessionStorage.removeItem(place)
+    if (saved?.url === url && performance.getEntriesByType("navigation")[0]?.type !== "navigate") {
+        toggle.checked = saved.resolved
+        markers()
+        scrollTo(0, saved.y)
+        const thread = visible.find(t => t.id === saved.thread)
+        if (thread) {
+            openThread(thread)
+            sheet.querySelector("section:last-child")?.scrollIntoView({block:"nearest"})
+        }
+    }
+
+    const update = alertBox()
+    bar.before(update)
     async function check() {
         if (document.hidden || busy || !main.contains(article)) return
         try {
             const fresh = await api(url)
+            update.replaceChildren()
             if (JSON.stringify(fresh) !== JSON.stringify(doc)) {
-                error.replaceChildren(link("Document updated · Refresh", location.href))
-                bar.prepend(error)
+                update.append(button("Document updated · Refresh", () => location.reload()))
+                bar.prepend(update)
             }
         } catch (e) {
-            error.textContent = e.message
+            update.textContent = e.message
         }
     }
     document.addEventListener("visibilitychange", check)
