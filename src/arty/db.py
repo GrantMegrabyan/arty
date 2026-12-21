@@ -10,6 +10,17 @@ MIGRATIONS: Sequence[Migration] = (
         "CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), epoch TEXT NOT NULL)",
         "INSERT INTO meta (id, epoch) VALUES (1, lower(hex(randomblob(8))))",
     ),
+    (
+        "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL,"
+        " password_hash TEXT NOT NULL)",
+        "CREATE TABLE sessions (hash TEXT PRIMARY KEY NOT NULL,"
+        " person_id INTEGER NOT NULL REFERENCES people (id),"
+        " created_at TEXT NOT NULL, last_used_at TEXT NOT NULL)",
+        "CREATE TABLE agents (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)",
+        "CREATE TABLE tokens (id INTEGER PRIMARY KEY,"
+        " agent_id INTEGER NOT NULL REFERENCES agents (id), hash TEXT NOT NULL UNIQUE,"
+        " created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)",
+    ),
 )
 
 
@@ -17,8 +28,11 @@ class NewerDatabaseError(Exception):
     pass
 
 
-def connect(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"{path.absolute().as_uri()}?mode=rw", uri=True, isolation_level=None)
+def connect(path: Path, create: bool = False) -> sqlite3.Connection:
+    mode = "rwc" if create else "rw"
+    db = sqlite3.connect(f"{path.absolute().as_uri()}?mode={mode}", uri=True, isolation_level=None)
+    db.execute("PRAGMA foreign_keys = ON")
+    return db
 
 
 def schema_number(db: sqlite3.Connection) -> int:
@@ -27,7 +41,7 @@ def schema_number(db: sqlite3.Connection) -> int:
 
 def upgrade(path: Path, migrations: Sequence[Migration] = MIGRATIONS) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+    with closing(connect(path, create=True)) as db:
         db.execute("BEGIN IMMEDIATE")
         current, wanted = schema_number(db), len(migrations)
         if current > wanted:
@@ -50,7 +64,7 @@ def copy(path: Path, target: Path) -> None:
     unfinished.unlink(missing_ok=True)
     with (
         closing(connect(path)) as source,
-        closing(sqlite3.connect(unfinished)) as copied,
+        closing(connect(unfinished, create=True)) as copied,
     ):
         source.backup(copied)
     unfinished.replace(target)

@@ -5,18 +5,24 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 
 import pytest
 
-from arty import db
+from arty import access, db
 
 ARTY = Path(sys.executable).with_name("arty")
 
 
 def environment(data: Path, port: str = "0") -> dict[str, str]:
-    return {**os.environ, "DATA_DIR": str(data), "HOST": "127.0.0.1", "PORT": port}
+    return {
+        **os.environ,
+        "BASE_URL": "http://localhost:8080",
+        "DATA_DIR": str(data),
+        "HOST": "127.0.0.1",
+        "PORT": port,
+    }
 
 
 @pytest.fixture
@@ -46,10 +52,10 @@ def request(port: int, method: str, path: str) -> tuple[int, str | None, bytes]:
         return response.status, response.getheader("Content-Type"), response.read()
 
 
-def refused(data: Path, port: str = "0") -> str:
+def refused(data: Path, port: str = "0", **settings: str) -> str:
     result = subprocess.run(
         [ARTY, "serve"],
-        env=environment(data, port),
+        env={**environment(data, port), **settings},
         capture_output=True,
         text=True,
         timeout=30,
@@ -93,3 +99,25 @@ def test_newer_database_is_refused(tmp_path: Path) -> None:
 def test_bad_port_is_refused(tmp_path: Path, port: str) -> None:
     assert "PORT must be a number" in refused(tmp_path, port)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("url", ["", "http://sam:example@docs.example.com"])
+def test_bad_base_url_is_refused(tmp_path: Path, url: str) -> None:
+    message = refused(tmp_path, BASE_URL=url)
+    assert "BASE_URL must be the address in the browser" in message
+    assert "sam" not in message
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_waiting_sign_ins_leave_room_for_others(port: int, data: Path) -> None:
+    with closing(db.connect(data / "arty.db")) as connection:
+        access.set_owner(connection, "Sam", "an example password")
+    headers = {"Origin": "http://localhost:8080", "Content-Type": "application/json"}
+    with ExitStack() as guesses:
+        for _ in range(20):
+            guess = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            guesses.callback(guess.close)
+            guess.request("POST", "/api/v1/session", '{"password":"wrong"}', headers)
+        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=3)) as connection:
+            connection.request("GET", "/health")
+            assert connection.getresponse().status == 200

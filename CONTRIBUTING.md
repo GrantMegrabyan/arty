@@ -38,3 +38,12 @@ had, in SQLite's `user_version`, and gets the rest when the server starts.
   they must not begin or commit one.
 - The tests upgrade a database from every earlier schema and compare it with a new one. If a
   migration changes rows, add a test that puts rows in first.
+- Foreign keys are on for every connection, during a migration too. A table that others refer to
+  cannot simply be dropped and made again.
+
+## Adding a route
+
+Add it to `ROUTES` in `src/arty/app.py`, saying who may use it: `Who.OWNER` or `Who.BOTH`. The check
+of the credential and of the `Origin` header runs before the route's own code, and the tests go
+through the whole list. Take the author of anything written from `call.caller`, never from the
+request's body.
