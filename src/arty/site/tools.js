@@ -56,6 +56,9 @@ export function tools(doc, change, remove) {
     raw.target = "_blank"
     raw.rel = "noopener"
     const download = icon(link("", url + "download"), "download", "Download Markdown", "d")
+    // A normal navigation can be suppressed when the shortcut follows a tap.
+    // Let the server supply the filename through Content-Disposition.
+    download.download = ""
     const themes = ["automatic", "light", "dark"]
     const root = document.documentElement
     let mode = root.dataset.theme || themes[0]

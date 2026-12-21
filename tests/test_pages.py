@@ -461,6 +461,7 @@ def test_reader_tools(page: Page, server: Server, width: int) -> None:
     assert raw.locator("body").inner_text() == attack
     assert not raw.evaluate("window.bad")
     raw.close()
+    expect(page.get_by_label("Download Markdown")).to_have_attribute("download", "")
     with page.expect_download() as download:
         use_tool("Download Markdown")
     assert download.value.suggested_filename == "sample.md"
@@ -468,6 +469,7 @@ def test_reader_tools(page: Page, server: Server, width: int) -> None:
 
     with page.expect_download() as shortcut:
         page.keyboard.press("d")
+    assert shortcut.value.suggested_filename == "sample.md"
     assert shortcut.value.path().read_bytes() == attack.encode()
     with page.expect_popup() as opened:
         page.keyboard.press("r")
