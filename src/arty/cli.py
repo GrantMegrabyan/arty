@@ -58,7 +58,7 @@ def owner() -> None:
         if not access.valid_name(name):
             sys.exit(f"arty: the name must be 1 to {access.MAX_NAME} printable characters")
         password = getpass.getpass(f"Password, {access.MIN_PASSWORD} characters or more: ")
-        if len(password) < access.MIN_PASSWORD:
+        if min(len(password), len(access.normal(password))) < access.MIN_PASSWORD:
             sys.exit(f"arty: the password needs {access.MIN_PASSWORD} characters or more")
         if getpass.getpass("The same password again: ") != password:
             sys.exit("arty: the passwords differ, so nothing was changed")

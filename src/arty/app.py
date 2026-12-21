@@ -143,7 +143,7 @@ def respond(
             cookie, headers = access.session_cookie(environ), {}
             if caller.kind == "person" and access.renew_session(connection, cookie):
                 headers = access.set_cookie(cookie)
-            body = {} if method in ("GET", "DELETE") else read_body(environ)
+            body = {} if method == "GET" else read_body(environ)
             answer = route.handle(Call(connection, caller, cookie, parts, body, checker))
             return Answer(answer.status, answer.body, {**headers, **answer.headers})
     raise Refused(HTTPStatus.NOT_FOUND, "not_found", "No such page.")
@@ -156,10 +156,12 @@ def health(database: Path) -> Answer:
 
 
 def read_body(environ: "WSGIEnvironment") -> dict[str, object]:
+    length = int(environ.get("CONTENT_LENGTH") or 0)
+    if length == 0 and environ["REQUEST_METHOD"] == "DELETE":
+        return {}
     media_type = environ.get("CONTENT_TYPE", "").partition(";")[0].strip().lower()
     if media_type != "application/json":
         raise bad_request("Send JSON, with the header Content-Type: application/json.")
-    length = int(environ.get("CONTENT_LENGTH") or 0)
     if length > MAX_BODY:
         raise Refused(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too_large", "This is too large.")
     try:

@@ -226,8 +226,12 @@ def password_matches(password: str, stored: str) -> bool:
     return hmac.compare_digest(found, bytes.fromhex(expected))
 
 
+def normal(password: str) -> str:
+    return unicodedata.normalize("NFKC", password)
+
+
 def scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
-    secret = unicodedata.normalize("NFKC", password).encode("utf-8", "surrogatepass")
+    secret = normal(password).encode("utf-8", "surrogatepass")
     return hashlib.scrypt(secret, salt=salt, n=n, r=r, p=p, maxmem=64 * 1024**2)
 
 

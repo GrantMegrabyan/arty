@@ -56,7 +56,9 @@ class Client:
         origin: str | None = BASE_URL,
         content_type: str = "application/json",
     ) -> tuple[int, Any, dict[str, str]]:
-        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        data = (
+            body if isinstance(body, bytes) else b"" if body is None else json.dumps(body).encode()
+        )
         environ: dict[str, Any] = {
             "REQUEST_METHOD": method,
             "PATH_INFO": f"/api/v1{path}",
@@ -283,6 +285,25 @@ def test_a_password_typed_with_other_code_points(client: Client) -> None:
 def test_a_bad_body(client: Client, body: bytes, content_type: str, status: int) -> None:
     answer = client.request("POST", "/session", body, content_type=content_type)
     assert answer[0] == status
+
+
+@pytest.mark.parametrize("route", CHANGING, ids=label)
+@pytest.mark.parametrize(
+    ("body", "content_type"), [(b"x", "text/plain"), (b"{}", "text/plain"), (b"x", "")]
+)
+def test_a_change_must_be_json(
+    client: Client, cookie: str, token: str, route: Route, body: bytes, content_type: str
+) -> None:
+    before = client.everything()
+    path = route.path.replace("{id}", "1")
+    answer = client.request(route.method, path, body, cookie=cookie, content_type=content_type)
+    assert answer[0] == 400
+    assert client.everything() == before
+
+
+@pytest.mark.parametrize("path", ["/tokens/1", "/session"])
+def test_a_delete_needs_no_body(client: Client, cookie: str, token: str, path: str) -> None:
+    assert client.request("DELETE", path, b"", cookie=cookie, content_type="")[0] == 204
 
 
 def test_sign_out(client: Client, cookie: str) -> None:

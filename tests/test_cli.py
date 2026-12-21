@@ -51,6 +51,8 @@ def test_only_the_user_who_runs_arty_can_read_its_files(tmp_path: Path, owner: O
         ("", (PASSWORD, PASSWORD), "the name must be"),
         ("a\tb", (PASSWORD, PASSWORD), "the name must be"),
         ("Sam", ("elevenchars", "elevenchars"), "12 characters or more"),
+        ("Sam", ("e\u0301" * 6, "e\u0301" * 6), "12 characters or more"),
+        ("Sam", ("\ufdfa" * 2, "\ufdfa" * 2), "12 characters or more"),
         ("Sam", (PASSWORD, PASSWORD + "2"), "the passwords differ"),
     ],
 )
