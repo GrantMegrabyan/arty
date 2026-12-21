@@ -328,6 +328,7 @@ export async function reader(id) {
         const header = el("div", "head", el("strong", "", heading), dismiss)
         sheet.replaceChildren(header, body)
         const tabs = el("div", "tabs")
+        if (!t && selected) tabs.dataset.passage = "Line " + line
         body.append(tabs)
         if (t) {
             if (!old && selected) header.insertBefore(button("New thread", () => {

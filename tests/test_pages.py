@@ -792,3 +792,28 @@ def test_live_list_focus(
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.locator(".row").first).to_contain_text("New title")
     expect(river).to_be_focused()
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_first_thread_during_draft(page: Page, server: Server, owner: Api, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/d/river")
+    page.locator('[data-line="44"]').click()
+    field = page.locator("textarea")
+    field.fill("Still writing")
+    positions = """() => ["aside blockquote", "textarea"].map(
+        s => document.querySelector(s).getBoundingClientRect().top)"""
+    before = page.evaluate(positions)
+    data = dict(version=2, line=44, body="A new thread", request_id="first")
+    status, thread = server.agent("POST", "/docs/river/threads", data)
+    assert status == 201
+    tab = page.get_by_text("Thread 1")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(tab).to_be_visible()
+    assert page.evaluate(positions) == before
+    assert owner("PATCH", "/threads/" + thread["id"], {"resolved": True})[0] == 200
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(tab).to_have_count(0)
+    assert page.evaluate(positions) == before
+    expect(field).to_be_focused()
+    expect(field).to_have_value("Still writing")

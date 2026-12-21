@@ -128,6 +128,10 @@ blockquote { border-left: 3px solid var(--accent); margin-inline: 0; padding-lef
 img { max-width: 100% }
 ul, ol { padding-left: 1.5em }
 pre, .scroll, .tabs { overflow: auto }
+/* Reserve the tab row while someone writes the first comment on a passage. */
+.tabs[data-passage]:empty::before {
+    content: attr(data-passage); line-height: 36px; font-size: .9rem; color: var(--muted);
+}
 pre, code { background: var(--wash); font: .9rem/1.45 monospace; border-radius: 5px }
 pre { padding: 10px }
 .k, .kn, .kd, .s, .s1, .s2, .mi { color: var(--rust) }
@@ -170,6 +174,7 @@ aside { position: fixed; z-index: 4; background: var(--paper); padding: 0 12px;
         border: 1px solid var(--line); border-radius: 8px }
     .extra.expanded { display: flex }
     button, select { min-height: 40px }
+    .tabs[data-passage]:empty::before { line-height: 40px }
     .mark { width: 40px; min-height: 40px }
     input:not([type=checkbox]), textarea { font-size: 16px }
 }
