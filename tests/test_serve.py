@@ -1,0 +1,95 @@
+import http.client
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from arty import db
+
+ARTY = Path(sys.executable).with_name("arty")
+
+
+def environment(data: Path, port: str = "0") -> dict[str, str]:
+    return {**os.environ, "DATA_DIR": str(data), "HOST": "127.0.0.1", "PORT": port}
+
+
+@pytest.fixture
+def data(tmp_path: Path) -> Path:
+    return tmp_path / "a folder?#%"
+
+
+@pytest.fixture
+def port(data: Path) -> Iterator[int]:
+    with subprocess.Popen(
+        [ARTY, "serve"], env=environment(data), stderr=subprocess.PIPE, text=True
+    ) as server:
+        try:
+            assert server.stderr is not None
+            line = server.stderr.readline()
+            serving = re.search(r"Serving on http://127\.0\.0\.1:(\d+)", line)
+            assert serving, line
+            yield int(serving[1])
+        finally:
+            server.terminate()
+
+
+def request(port: int, method: str, path: str) -> tuple[int, str | None, bytes]:
+    with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=10)) as connection:
+        connection.request(method, path)
+        response = connection.getresponse()
+        return response.status, response.getheader("Content-Type"), response.read()
+
+
+def refused(data: Path, port: str = "0") -> str:
+    result = subprocess.run(
+        [ARTY, "serve"],
+        env=environment(data, port),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 1
+    return result.stderr
+
+
+def test_health(port: int) -> None:
+    assert request(port, "GET", "/health") == (200, "application/json", b'{"ok":true}')
+
+
+def test_health_fails_without_the_database(port: int, data: Path) -> None:
+    shutil.rmtree(data)
+    status, _, body = request(port, "GET", "/health")
+    assert status == 503
+    assert b'"code":"unavailable"' in body
+    assert not data.exists()
+
+
+def test_health_fails_on_a_damaged_database(port: int, data: Path) -> None:
+    (data / "arty.db").write_bytes(b"not a database" * 1000)
+    assert request(port, "GET", "/health")[0] == 503
+
+
+@pytest.mark.parametrize(("method", "path"), [("GET", "/"), ("POST", "/health")])
+def test_anything_else_is_not_found(port: int, method: str, path: str) -> None:
+    status, _, body = request(port, method, path)
+    assert status == 404
+    assert b'"code":"not_found"' in body
+
+
+def test_newer_database_is_refused(tmp_path: Path) -> None:
+    db.upgrade(tmp_path / "arty.db", (*db.MIGRATIONS, ()))
+    message = refused(tmp_path)
+    assert "Run a newer version" in message
+    assert "Traceback" not in message
+
+
+@pytest.mark.parametrize("port", ["http", "-1", "65536"])
+def test_bad_port_is_refused(tmp_path: Path, port: str) -> None:
+    assert "PORT must be a number" in refused(tmp_path, port)
+    assert list(tmp_path.iterdir()) == []

@@ -1,0 +1,40 @@
+# Contributing
+
+arty is at its very start, and most of it is not written yet. Please open an issue before a large
+change, so that no work is wasted.
+
+## Scope
+
+arty is one small service with one SQLite database, for one person and any number of agents. The
+first version will have no folders, editing in the browser, file uploads, HTML documents, public
+links, several people, notifications or live updates.
+
+It is plain Python with no web framework and as few packages as possible. A new dependency needs a
+good reason.
+
+## Checks
+
+You need [uv](https://docs.astral.sh/uv/). CI runs these on the oldest supported Python and the
+newest:
+
+```sh
+uv run ruff check
+uv run ruff format --check
+uv run mypy --strict
+uv run pytest
+```
+
+The tests use temporary databases and need no network once `uv sync` has fetched the packages.
+A change in behaviour comes with a test.
+
+## Changing the database
+
+The schema is the list `MIGRATIONS` in `src/arty/db.py`. A database stores how many of them it has
+had, in SQLite's `user_version`, and gets the rest when the server starts.
+
+- To change the schema, add a migration at the end of the list. Never edit, move or remove one that
+  has been released: databases that already had it would not get the change.
+- A migration is a list of single SQL statements. All that are missing run in one transaction, so
+  they must not begin or commit one.
+- The tests upgrade a database from every earlier schema and compare it with a new one. If a
+  migration changes rows, add a test that puts rows in first.

@@ -1,0 +1,41 @@
+[project]
+name = "arty"
+version = "0.1.0.dev0"
+description = "Documents your coding agents write, with comments"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["waitress>=3.0.2"]
+
+[project.scripts]
+arty = "arty.cli:main"
+
+[project.urls]
+Source = "https://github.com/GrantMegrabyan/arty"
+
+[dependency-groups]
+dev = ["mypy", "pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build>=0.11.19,<0.15"]
+build-backend = "uv_build"
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = "waitress"
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-config --strict-markers"
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "UP", "W"]
