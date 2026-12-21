@@ -115,11 +115,37 @@ def test_backup_during_writes(client: Client, run: Run, saved: Path, agent: Api)
     assert counts == sorted(counts)
 
 
-def test_the_database_is_no_place_for_its_backup(client: Client, run: Run) -> None:
-    before = client.path.stat().st_ino
-    with pytest.raises(SystemExit, match="is the database itself"):
-        run("backup", client.path)
-    assert client.path.stat().st_ino == before
+@pytest.mark.parametrize("cut_off", [False, True])
+@pytest.mark.parametrize("suffix", ["", "-journal", "-wal", "-shm"])
+def test_the_database_is_no_place_for_its_backup(
+    client: Client, run: Run, saved: Path, agent: Api, suffix: str, cut_off: bool
+) -> None:
+    agent.publish("a", "Text " * 10_000)
+    if cut_off:
+        cut_off_a_write(client.path)
+    folder = client.path.parent
+    alias, link = saved.with_name("alias"), saved.with_name("link")
+    alias.symlink_to(folder)
+    link.symlink_to(folder / f"arty.db{suffix}")
+    before = {file.name: (file.stat().st_ino, file.read_bytes()) for file in folder.iterdir()}
+    for target in (folder / f"arty.db{suffix}", alias / f"arty.db{suffix}", link):
+        with pytest.raises(SystemExit, match="a file of the database itself"):
+            run("backup", target)
+    after = {file.name: (file.stat().st_ino, file.read_bytes()) for file in folder.iterdir()}
+    assert after == before
+
+
+def test_a_linked_database_is_no_place_for_its_backup_either(
+    client: Client, run: Run, saved: Path
+) -> None:
+    real = saved.with_name("real.db")
+    client.path.replace(real)
+    client.path.symlink_to(real)
+    for target in (real, real.with_name("real.db-journal")):
+        with pytest.raises(SystemExit, match="a file of the database itself"):
+            run("backup", target)
+    run("backup", saved)
+    assert ids(saved) == []
 
 
 def test_backup_without_a_database(client: Client, run: Run, saved: Path) -> None:
