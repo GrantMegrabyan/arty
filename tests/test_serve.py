@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -67,6 +68,17 @@ def refused(data: Path, port: str = "0", **settings: str) -> str:
 
 def test_health(port: int) -> None:
     assert request(port, "GET", "/health") == (200, "application/json", b'{"ok":true}')
+
+
+def test_the_stop_signal_ends_the_server(data: Path) -> None:
+    with subprocess.Popen(
+        [ARTY, "serve"], env=environment(data), stderr=subprocess.PIPE, text=True
+    ) as server:
+        assert server.stderr is not None
+        assert "Serving on" in server.stderr.readline()
+        server.send_signal(signal.SIGTERM)
+        assert server.wait(timeout=10) == 0
+        assert "Traceback" not in server.stderr.read()
 
 
 def test_health_fails_without_the_database(port: int, data: Path) -> None:

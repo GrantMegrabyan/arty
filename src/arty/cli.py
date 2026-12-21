@@ -4,6 +4,7 @@ import getpass
 import logging
 import os
 import re
+import signal
 import sqlite3
 import sys
 from collections.abc import Iterator
@@ -46,6 +47,7 @@ def main() -> None:
 
 
 def serve() -> None:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     host = os.environ.get("HOST") or "127.0.0.1"
     port = os.environ.get("PORT") or "8080"
     if not (port.isdecimal() and int(port) <= 65535):

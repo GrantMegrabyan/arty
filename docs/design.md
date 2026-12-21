@@ -1,0 +1,100 @@
+# Why arty is the way it is
+
+## What it is for
+
+Coding agents write design documents, research and reports, and somebody has to read them. arty gives
+them one place, comfortable on a phone, where a comment on a paragraph gets an answer in the same thread.
+
+It is for one person and any number of agents. The first version leaves out folders, editing in the
+browser, file uploads, HTML documents, public links, several people, notifications, live updates, and
+editing or deleting a comment. If you share with a team or publish HTML, look at
+[Open Artifact](https://github.com/iBala/open-artifact) or [byagent](https://github.com/anup-a/byagent).
+[jot](https://github.com/badlogic/jot) is a small Markdown editor with comments.
+
+## The parts
+
+| Piece | Choice | Why |
+| --- | --- | --- |
+| Database | SQLite, from the standard library | One file, no server |
+| Markdown | `markdown-it-py` | It escapes raw HTML, refuses `javascript:` links and reports each block's source line, which comments hang on |
+| Code colours | `Pygments` | Highlighting on the server, so the page needs no library |
+| HTTP | `waitress`, calling a plain WSGI function | Python's documentation says its own `http.server` is not for production |
+| Pages | Static HTML, CSS and JavaScript | No build step and no Node |
+
+A Go binary would be slightly easier to install, but the container image closes that gap and Python is
+easier for most people to read and change.
+
+It is one process. TLS belongs to a reverse proxy in front, which does it better.
+
+## One owner with a password
+
+- **No mail server and no outside service** is needed for a password, and a phone's password manager
+  fills it in. Passkeys would be nicer to use, but they need another library, are tied to one domain name
+  and still need a way back in.
+- **The owner is set from the server's terminal.** There is no setup page, so nobody can claim a new
+  install before you do. The same command is the way back in. Whoever can run it can already read the
+  database, so it gives nothing away.
+- **Several people** would need invitations, roles and rules on who sees what. Every session and comment
+  already names a row in `people`, so they can be added later without changing what is written.
+- **Guessing is slow,** at one password a second. An attacker could keep the owner from signing in, but
+  devices already signed in go on working.
+
+## Who wrote what
+
+An author is two columns, one for a person and one for an agent, and the database checks that exactly one
+is set. The server fills it in from the cookie or the token, and no request has a field for it. So an
+agent cannot write as a person.
+
+Only the owner resolves a thread. An agent answers, and the owner decides whether that settles it. A
+reply reopens a resolved thread, so that no answer goes unseen.
+
+## How a comment stays with its text
+
+A thread hangs on a block: a heading, paragraph, code block or table row. The name of a block is the line
+it starts on. No two blocks start on the same line, and unlike a count of blocks that number survives a
+change of Markdown library.
+
+Each new version is compared with the one before:
+
+1. The same text keeps its thread, wherever it now is.
+2. Similar text, with at least 60% of its words, has changed. The thread stays, and the reader sees the
+   old text beside it. A wrong guess is therefore visible.
+3. If nothing is similar, the text was removed. The thread moves to the end of the document and can still
+   be answered.
+
+Only deleting the document deletes a comment.
+
+## Documents are untrusted
+
+Even your own agents quote web pages, so a document or a comment may hold anything.
+
+- **No script from a document runs.** Raw HTML is shown as text, and a strict content security policy
+  backs that up. It also blocks inline styles, so the renderer writes classes instead.
+- **Remote images become links.** Loading one would tell its server when you read, and from where.
+- **No other website can post.** Each change made with the cookie needs an `Origin` header equal to
+  `BASE_URL`. A `SameSite` cookie alone is not enough, since it trusts sibling subdomains.
+- **A comment is not a command.** The [page for agents](agents.md) says so, and that approval for anything
+  with consequences belongs elsewhere.
+
+## One feed for the agents
+
+- **Agents ask, the server does not call.** An agent often runs where nothing can reach it. One request
+  covers all documents, and costs almost nothing when there is nothing new.
+- **Events are numbered under SQLite's write lock,** so they never appear out of order, and an agent that
+  remembers the last number misses none.
+- **A restore ends every cursor.** The numbers of a restored database are used again for other events, and
+  an agent with an old number would miss them without a word. So a restore changes a random string that is
+  part of the cursor, and the agent is told to start again.
+- **Every write can be repeated.** Publishing the same text again changes nothing, and a comment carries
+  an id chosen by the sender. An agent whose connection breaks can simply send again.
+
+## The image
+
+It runs as an ordinary user with no capabilities, and the only things it writes to are its volume and a
+temporary folder. Nothing in it is secret, and there is no secret to configure: the password and the
+tokens are kept in the database, as hashes.
+
+`compose.yml` publishes the port on `127.0.0.1` only. The sign-in cookie needs `https` everywhere but on
+`localhost`, so a port open to the network would be of no use without a proxy.
+
+There is no package on PyPI, which would be a second channel to maintain.

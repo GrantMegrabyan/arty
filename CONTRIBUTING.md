@@ -1,7 +1,7 @@
 # Contributing
 
-arty is at its very start, and most of it is not written yet. Please open an issue before a large
-change, so that no work is wasted.
+Please open an issue before a large change, so that no work is wasted. The reasons behind what is
+there are in [docs/design.md](docs/design.md).
 
 ## Scope
 
@@ -11,6 +11,15 @@ links, several people, notifications or live updates.
 
 It is plain Python with no web framework and as few packages as possible. A new dependency needs a
 good reason.
+
+## Run it from the source
+
+```sh
+uv run arty owner
+BASE_URL=http://localhost:8080 uv run arty serve
+```
+
+The database is then in the folder `data`, which git ignores.
 
 ## Checks
 
@@ -29,6 +38,10 @@ is missing and are required in CI. Once the packages and browser are installed, 
 databases and need no network.
 A change in behaviour comes with a test.
 
+With Docker, `tests/image.sh` builds the image and takes it through the README: install, backup, restore,
+a new container on the old volume and a forgotten password. Its image, containers and volume have names
+of their own, and it removes them.
+
 ## Changing the database
 
 The schema is the list `MIGRATIONS` in `src/arty/db.py`. A database stores how many of them it has
@@ -40,6 +53,8 @@ had, in SQLite's `user_version`, and gets the rest when the server starts.
   they must not begin or commit one.
 - The tests upgrade a database from every earlier schema and compare it with a new one. If a
   migration changes rows, add a test that puts rows in first.
+- `tests/released` has a small database from each released schema. A release that changes the schema adds
+  one, and the tests open them all.
 - Foreign keys are on for every connection, during a migration too. A table that others refer to
   cannot simply be dropped and made again.
 
@@ -70,3 +85,13 @@ Add it to `ROUTES` in `src/arty/app.py`, saying who may use it: `Who.OWNER` or `
 of the credential and of the `Origin` header runs before the route's own code, and the tests go
 through the whole list. Take the author of anything written from `call.caller`, never from the
 request's body. A body may have 64 KiB unless the route says more.
+
+## A release
+
+1. Put the new version in `pyproject.toml`, `compose.yml` and the install command in `README.md`, run
+   `uv lock`, and give it a section in `CHANGELOG.md`. The tests check that they agree.
+2. Once that is on `main` and CI has passed, push a tag such as `v0.1.0`.
+
+The tag starts the tests again. If they pass, the image goes to `ghcr.io/grantmegrabyan/arty` and the
+section of the changelog becomes a GitHub release. A change that breaks the API or needs a hand in the
+upgrade is a new major version, once there is a 1.0.

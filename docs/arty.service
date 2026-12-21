@@ -1,0 +1,12 @@
+[Unit]
+Description=arty, documents your coding agents write
+
+[Service]
+Environment=BASE_URL=http://localhost:8080
+Environment=DATA_DIR=%h/.local/share/arty
+ExecStart=%h/.local/bin/arty serve
+Restart=on-failure
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,21 @@
+services:
+  app:
+    image: ghcr.io/grantmegrabyan/arty:0.1.0
+    build: .
+    restart: unless-stopped
+    environment:
+      BASE_URL: ${BASE_URL:?Put BASE_URL=http://localhost:8080 or your https address in the file .env}
+    ports:
+      - 127.0.0.1:${PORT:-8080}:8080
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data:

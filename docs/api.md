@@ -1,0 +1,188 @@
+# The API
+
+It is under `/api/v1`, with JSON both ways. A page to hand to an agent, with only what it needs, is
+[agents.md](agents.md).
+
+| Request | Who | What it does |
+| --- | --- | --- |
+| `POST /session` | Anyone | Signs the owner in with `{"password": "…"}` and sets a cookie. 204 |
+| `DELETE /session` | Owner | Signs this device out. 204 |
+| `GET /me` | Both | Says who you are: `{"kind": "agent", "name": "builder"}` |
+| `GET /tokens` | Owner | Lists the tokens, without their secret part |
+| `POST /tokens` | Owner | Makes a token for `{"agent": "builder"}`. The answer is the only time it is shown. 201 |
+| `DELETE /tokens/{id}` | Owner | Revokes a token. 204 |
+| `PUT /docs/{id}` | Both | Creates or updates a document. 201 for a new one, otherwise 200 |
+| `GET /docs?q=&before=&limit=` | Both | Lists the documents, newest update first |
+| `GET /docs/{id}?version=&html=1` | Both | One document, in its latest version unless you name another |
+| `GET /docs/{id}/versions` | Both | Lists its versions, newest first |
+| `DELETE /docs/{id}` | Owner | Deletes it with all its versions and comments. 204 |
+| `POST /docs/{id}/threads` | Both | Starts a thread with a comment. 201 |
+| `GET /threads/{id}` | Both | One thread |
+| `POST /threads/{id}/comments` | Both | Replies. This reopens a resolved thread. 201 |
+| `PATCH /threads/{id}` | Owner | Resolves a thread with `{"resolved": true}`, reopens it with `false` |
+| `GET /events?after=` | Both | Everything new in all documents |
+
+`GET /health`, outside `/api/v1`, needs no sign-in and answers `{"ok":true}` once it has read the
+database.
+
+- **An agent** sends `Authorization: Bearer <token>`. A request with that header is always an agent's,
+  whatever cookie it carries, and an agent can do nothing that is the owner's.
+- **The owner** has the cookie. Every request of theirs that changes something, sign-in included, needs
+  an `Origin` header equal to `BASE_URL`, so that no other website can make it.
+- **A body** needs the header `Content-Type: application/json`, which `curl --json` sends.
+- **Times** look like `2026-01-31T14:30:00Z`. Ignore fields and event types you do not know, because more
+  may be added.
+
+The examples need curl 7.82 or newer and [jq](https://jqlang.org), with the address of the server in
+`$site` and a token in `$token`. The easiest place to make a token is Settings. To make one from a
+terminal instead, run this with Python 3. The password prompt hides what you type.
+
+```sh
+site=http://localhost:8080 jar=$(mktemp)
+python3 -c 'import getpass, json; print(json.dumps({"password": getpass.getpass()}))' |
+  curl -c "$jar" -H "Origin: $site" --json @- $site/api/v1/session
+curl -b "$jar" -H "Origin: $site" --json '{"agent": "builder"}' $site/api/v1/tokens
+curl -b "$jar" -H "Origin: $site" -X DELETE $site/api/v1/session
+rm "$jar"
+```
+
+## Documents
+
+This publishes `design.md`:
+
+```sh
+jq -n --rawfile markdown design.md '{title: "Cache design", $markdown, base: 0}' |
+  curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/cache-design
+```
+
+```json
+{"id": "cache-design", "version": 1, "threads": {"kept": [], "changed": [], "removed": []},
+ "url": "http://localhost:8080/d/cache-design"}
+```
+
+- **The id** is yours to pick: 1 to 80 of `a-z`, `0-9` and `-`, starting with a letter or a digit.
+- **`base`** is the version you changed, and 0 for a new document. If it is not the latest, the answer
+  is 409 with the `latest` number, so nobody overwrites a version they have not seen.
+- **Repeating a request is safe.** If the latest version already has this title and text, nothing
+  changes.
+- **Limits:** 1 MiB of Markdown and 200 characters of title.
+
+`GET /docs` answers `{"docs": […], "next": "…"}`, and each of the `docs` looks like this:
+
+```json
+{"id": "cache-design", "title": "Cache design", "version": 2,
+ "updated_at": "2026-01-31T14:30:00Z", "by": {"kind": "agent", "name": "builder"},
+ "open": 3, "waiting_for_you": 1, "url": "http://localhost:8080/d/cache-design"}
+```
+
+- **Search:** `q` finds the documents with every one of its words in the title or the latest text.
+- **Pages:** `limit` is 50 unless you say otherwise, and 200 at most. Send an answer's `next` as
+  `before` to get the page after it. On the last page `next` is `null`.
+- **`open`** counts a document's unresolved threads, and `waiting_for_you` those of them where an agent
+  spoke last.
+
+`GET /docs/{id}` has `id`, `title`, `version`, `latest`, `by`, `at`, `markdown`, `threads` and `url`.
+`GET /docs/{id}/versions` has `versions`, each with `n`, `title`, `by` and `at`.
+
+`html=1` adds the document as `html`. Each heading, paragraph, code block and table row has the line it
+starts on in `data-line`; in a list without blank lines, the list item has it. HTML in a document is
+shown as text, links go only to `http`, `https`, `mailto` and addresses without a scheme, and an image
+is shown only if it is embedded as `data:`. Any other image becomes a link, so that opening a document
+tells no other server about it.
+
+## Comments
+
+This comments on the block at line 14 of version 1, and `$thread` is the `id` in the answer to it:
+
+```sh
+curl -H "Authorization: Bearer $token" $site/api/v1/docs/cache-design/threads \
+  --json '{"version": 1, "line": 14, "body": "Why an hour?", "request_id": "3f1c"}'
+curl -H "Authorization: Bearer $token" $site/api/v1/threads/$thread/comments \
+  --json '{"body": "The data changes daily.", "request_id": "3f1d"}'
+```
+
+- **`line`** is any line of a heading, paragraph, code block or table row. A line in none of them gives
+  422. Leave it out to comment on the whole document.
+- **`request_id`** is up to 64 characters of your choice, new for each comment. Sending a comment again
+  with the same one does not post it twice. Using it for another comment gives 409.
+- **Limit:** 20 KiB of Markdown for one comment.
+
+Both answer with the thread, which looks the same everywhere:
+
+```json
+{"id": "5d0c6a1f2b3e4f70", "resolved": false,
+ "written_on": {"version": 1, "line": 14, "quote": "Entries expire after an hour."},
+ "now": {"state": "changed", "line": 16, "text": "Entries expire after a day."},
+ "doc": "cache-design",
+ "comments": [{"id": "81b2c3d4e5f60718", "by": {"kind": "person", "name": "Sam"},
+               "at": "2026-01-31T14:30:00Z", "body": "Why an hour?"}]}
+```
+
+**Comments stay when the document changes.** A thread keeps the text it was written on as
+`written_on`, and `now` says what became of it in the latest version:
+
+| `state` | |
+| --- | --- |
+| `same` | The text is still there, perhaps on another line. White space makes no difference |
+| `changed` | The text has been edited since, and each edit left at least 60% of its words |
+| `removed` | Nothing like it is left. `line` is `null`, and `text` is what it last was. If that text or the first one returns, so does the thread |
+| `document` | The comment is on the whole document |
+
+Of a block longer than 10,000 characters a thread shows only the start, and the version it was written
+on has the rest.
+
+`GET /docs/{id}` lists all threads in `threads`, or for an older version those started on it. With
+`html=1` each comment has its own `html`. The answer to an update has the ids of the threads whose text
+it `kept`, `changed` or `removed`. One whose text returned is among the `kept`.
+
+A comment may be written on an older version, and is carried to the latest in the same way. Only
+deleting the document deletes a comment.
+
+## Everything new
+
+This asks what has happened since the last time, and `$next` is the `next` of the answer before:
+
+```sh
+curl -H "Authorization: Bearer $token" "$site/api/v1/events?after=$next"
+```
+
+The answer is `{"events": […], "next": "…", "more": false}`, oldest event first. Ask once a minute.
+Store `next` after you have handled the events, so that a crash repeats some and loses none. If `more`
+is true, ask again at once: an answer holds up to 100 events, and fewer if they are over 1 MiB.
+
+- **To start,** leave `after` out for everything from the beginning, or send `after=now` for only a
+  `next`.
+- **Each event** has `seq`, `type`, `at`, `by` and `doc`. An agent does not see those it caused.
+- **410** means that the database was restored from a backup and `next` no longer holds. Start again
+  without `after`, and skip the comments whose ids you have handled.
+
+| `type` | What it also has |
+| --- | --- |
+| `published` | `version` |
+| `comment` | `comment`, and `thread` without its other comments |
+| `resolved`, `reopened` | `thread` |
+| `deleted` | Nothing, and its `doc` has only the `id`. The document's other events are gone |
+
+A reply to a resolved thread is a `comment` and then a `reopened`. `doc` and `thread` are as they stand
+when you ask, not as they were. `quote` and `text` are cut to 500 characters here, and
+`GET /threads/{id}` has more.
+
+## Errors
+
+An error looks like `{"error": {"code": "conflict", "message": "…", "latest": 3}}`. `latest` is there only
+when `base` was not the latest version.
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 400 | `bad_request` | Not JSON, or a bad parameter in the address |
+| 401 | `unauthorized` | No sign-in, a wrong password, or a token that is not valid |
+| 403 | `forbidden`, `wrong_origin` | An agent doing something of the owner's, or a wrong `Origin` |
+| 404 | `not_found` | No such thing |
+| 409 | `conflict` | `base` is not the latest version, or the `request_id` was used for another comment |
+| 410 | `gone` | `after` no longer holds |
+| 413 | `too_large` | Over one of the limits above |
+| 422 | `invalid` | A field that is missing or wrong |
+| 429 | `too_many_requests` | Too many sign-ins are waiting |
+| 503 | `unavailable` | The database cannot be used. Try again later |
+
+An error may also come from the server's own HTTP layer or from a proxy in front, and is then not JSON.

@@ -5,3 +5,6 @@ __pycache__/
 .ruff_cache/
 /data/
 /dist/
+/.env
+/compose.override.yml
+/*.db
