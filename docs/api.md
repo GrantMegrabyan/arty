@@ -1,7 +1,7 @@
 # The API
 
-It is under `/api/v1`, with JSON both ways. A page to hand to an agent, with only what it needs, is
-[agents.md](agents.md).
+It is under `/api/v1`, with JSON both ways except for plain text exports.
+For a shorter guide to hand to an agent, see [agents.md](agents.md).
 
 | Request | Who | What it does |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ It is under `/api/v1`, with JSON both ways. A page to hand to an agent, with onl
 | `DELETE /tokens/{id}` | Owner | Revokes a token. 204 |
 | `PUT /docs/{id}` | Both | Creates or updates a document. 201 for a new one, otherwise 200 |
 | `GET /docs?q=&before=&limit=` | Both | Lists the documents, newest update first |
-| `GET /docs/{id}?version=&html=1` | Both | One document, in its latest version unless you name another |
+| `GET /docs/{id}?version=&html=1&format=json` | Both | One document, in its latest version unless you name another |
 | `GET /docs/{id}/versions` | Both | Lists its versions, newest first |
 | `DELETE /docs/{id}` | Owner | Deletes it with all its versions and comments. 204 |
 | `POST /docs/{id}/threads` | Both | Starts a thread with a comment. 201 |
@@ -82,6 +82,10 @@ jq -n --rawfile markdown design.md '{title: "Cache design", $markdown, base: 0}'
   spoke last.
 
 `GET /docs/{id}` has `id`, `title`, `version`, `latest`, `by`, `at`, `markdown`, `threads` and `url`.
+For just the Markdown, use `?format=raw` to read it or `?format=download` for an attachment
+named `{id}.md`. Both accept `version`, ignore rendering and return `text/plain; charset=utf-8`
+with `X-Content-Type-Options: nosniff`. They need the same cookie or token as the JSON response.
+
 `GET /docs/{id}/versions` has `versions`, each with `n`, `title`, `by` and `at`.
 
 `html=1` adds the document as `html`. Each heading, paragraph, code block and table row has the line it

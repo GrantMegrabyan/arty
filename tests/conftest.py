@@ -51,6 +51,8 @@ class Client:
         started: list[Any] = []
         answer = b"".join(self.app(environ, lambda *given: started.extend(given)))  # type: ignore[arg-type]
         status, headers = started
+        if dict(headers).get("Content-Type") == "text/plain; charset=utf-8":
+            return int(status[:3]), answer, dict(headers)
         return int(status[:3]), json.loads(answer) if answer else None, dict(headers)
 
     def sign_in(self, password: object = PASSWORD) -> str:

@@ -82,8 +82,8 @@ def test_sign_in_search(visitor: Page, server: Server, owner: Api) -> None:
     page.goto("/d/river")
     page.locator("[autocomplete=current-password]").fill(PASSWORD)
     page.keyboard.press("Enter")
-    expect(page.locator("main > h1")).to_have_text("A river at first light")
-    page.get_by_text("‹ Documents").click()
+    expect(page.locator("header h1")).to_have_text("A river at first light")
+    page.get_by_label("Documents", exact=True).click()
     expect(page.locator(".waiting")).to_have_text("1 waiting")
     page.get_by_text("Load more").click()
     expect(page.locator(".row")).to_have_count(51)
@@ -131,7 +131,7 @@ def test_threads(page: Page, server: Server) -> None:
     page.wait_for_event("load")
     assert ("PATCH", f"threads/{server.ids[5]}", {"resolved": True}) in server.calls
     expect(page.locator('[data-at="7"]')).to_have_count(0)
-    page.get_by_label("Resolved").check()
+    page.get_by_label("Show resolved threads").click()
     page.locator('[data-at="7"]').click()
     page.get_by_text("Reopen").click()
     page.wait_for_event("load")
@@ -177,15 +177,16 @@ def test_history_delete_and_refresh(page: Page, server: Server) -> None:
     assert server.agent.publish("river", RIVER + "New text", 2)[0] == 200
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.get_by_text("Document updated", exact=False)).to_be_visible()
-    page.locator("summary").click()
+    page.get_by_label("Document menu").click()
     page.once("dialog", lambda d: d.dismiss())
-    page.get_by_text("Delete document").click()
+    page.get_by_label("Delete document").click()
     assert not any(m == "DELETE" for m, _, _ in server.calls)
+    page.get_by_label("Document menu").click()
     page.once(
         "dialog",
         lambda d: d.accept() if "all versions and all comments" in d.message else d.dismiss(),
     )
-    page.get_by_text("Delete document").click()
+    page.get_by_label("Delete document").click()
     expect(page.locator("h1")).to_have_text("Documents")
     assert ("DELETE", "docs/river", {}) in server.calls
 
@@ -233,7 +234,7 @@ def test_hostile(page: Page, server: Server) -> None:
             "rel", "noopener noreferrer"
         )
     expect(page.locator("a[href^='javascript:']")).to_have_count(0)
-    expect(page.locator("main > h1")).to_have_text(attack)
+    expect(page.locator("header h1")).to_have_text(attack)
     expect(page.locator("main script,[onerror],img[src]")).to_have_count(0)
     expect(page.locator("a[href]").filter(has_text="click")).to_have_count(0)
     assert not page.evaluate("window.bad")
@@ -414,3 +415,102 @@ def test_clear_earlier_draft(page: Page, server: Server) -> None:
     resume.tap()
     expect(resume).to_have_count(0)
     expect(page.locator("aside")).to_be_hidden()
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_reader_tools(page: Page, server: Server, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.context.grant_permissions(["clipboard-write", "clipboard-read"])
+    attack = '<script>window.bad=true</script>\n\n<img src="/x" onerror="window.bad=true">'
+    assert server.agent.publish("sample", attack)[0] == 201
+    assert server.agent.publish("sample", "Latest", 1)[0] == 200
+    page.goto("/d/sample")
+
+    def use_tool(label: str) -> None:
+        if width == 390:
+            page.get_by_label("Document menu").tap()
+        page.get_by_label(label).tap()
+
+    page.get_by_label("Show Markdown source").tap()
+    page.get_by_label("Version", exact=True).select_option("1")
+    source = page.locator(".source")
+    expect(source).to_be_visible()
+    assert "view=source" in page.url and "version=1" in page.url
+    page.reload()
+    expect(source.locator("span").first).to_have_text("1\n2\n3")
+    assert source.locator("span").last.text_content() == attack
+    expect(source.locator("script,img")).to_have_count(0)
+    assert not page.evaluate("window.bad")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.get_by_label("Copy Markdown").tap()
+    expect(page.get_by_role("status")).to_have_text("Copied")
+    assert page.evaluate("navigator.clipboard.readText()") == attack
+    page.get_by_label("Copy link").tap()
+    page.wait_for_function("async () => await navigator.clipboard.readText() === location.href")
+
+    with page.expect_popup() as popup:
+        use_tool("Open plain text")
+    raw = popup.value
+    assert raw.evaluate("document.contentType") == "text/plain"
+    assert raw.locator("body").inner_text() == attack
+    assert not raw.evaluate("window.bad")
+    raw.close()
+    with page.expect_download() as download:
+        use_tool("Download Markdown")
+    assert download.value.suggested_filename == "sample.md"
+    assert download.value.path().read_bytes() == attack.encode()
+
+    with page.expect_download() as shortcut:
+        page.keyboard.press("d")
+    assert shortcut.value.path().read_bytes() == attack.encode()
+    with page.expect_popup() as opened:
+        page.keyboard.press("r")
+    assert opened.value.locator("body").inner_text() == attack
+    opened.value.close()
+    use_tool("Keyboard shortcuts")
+    expect(page.get_by_role("dialog")).to_contain_text("Switch view")
+    page.keyboard.press("Escape")
+    page.keyboard.press("?")
+    page.get_by_text("Close", exact=True).tap()
+    page.emulate_media(color_scheme="dark")
+    dark = page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+    use_tool("Change theme")
+    light = page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+    assert light != dark
+    page.keyboard.press("t")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    page.emulate_media(color_scheme="light")
+    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == dark
+    page.get_by_label("Show rendered document").tap()
+    page.keyboard.press("t")
+    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == light
+    assert "version=1" in page.url and "view=" not in page.url
+    expect(page.locator("article")).to_contain_text("<script>")
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_switch_at_passage(page: Page, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/d/river")
+    paragraph = page.locator('[data-line="60"]')
+    paragraph.evaluate("e => e.scrollIntoView()")
+    before = page.evaluate("scrollY")
+    page.keyboard.press("m")
+    expect(page.locator(".source")).to_be_visible()
+    assert page.locator(".source span").first.evaluate("""e => {
+        const y = e.getBoundingClientRect().top + 59 * parseFloat(getComputedStyle(e).lineHeight)
+        return y >= 0 && y < innerHeight
+    }""")
+    page.keyboard.press("m")
+    expect(paragraph).to_be_in_viewport()
+    assert page.evaluate("scrollY") == before
+    paragraph.tap()
+    field = page.locator("textarea")
+    field.press_sequentially("mclrdt?")
+    expect(field).to_have_value("mclrdt?")
+    expect(page.locator("dialog")).to_be_hidden()
+    page.get_by_label("Show Markdown source").tap()
+    page.keyboard.press("m")
+    paragraph.tap()
+    expect(field).to_have_value("mclrdt?")

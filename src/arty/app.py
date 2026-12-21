@@ -33,6 +33,8 @@ POLICY = (
 )
 SITE = Path(__file__).with_name("site")
 ASSETS = {
+    "/site/theme.js": ("theme.js", "text/javascript"),
+    "/site/tools.js": ("tools.js", "text/javascript"),
     "/site/app.js": ("app.js", "text/javascript"),
     "/site/reader.js": ("reader.js", "text/javascript"),
     "/site/style.css": ("style.css", "text/css"),
@@ -205,6 +207,14 @@ def read_doc(call: Call) -> Answer:
     doc = docs.read(call.db, call.path["id"], call.query_number("version"))
     if doc is None:
         raise access.not_found("document")
+    output = call.query.get("format", "json")
+    if output in ("raw", "download"):
+        headers = {"Content-Type": "text/plain; charset=utf-8"}
+        if output == "download":
+            headers["Content-Disposition"] = f'attachment; filename="{doc["id"]}.md"'
+        return Answer(HTTPStatus.OK, doc["markdown"].encode(), headers)
+    if output != "json":
+        raise bad_request("format must be json, raw or download.")
     if html == "1":
         doc["html"] = render(doc["markdown"])
         limits = Limits()

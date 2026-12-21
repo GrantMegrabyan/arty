@@ -1,3 +1,4 @@
+import {icon, tools} from "./tools.js"
 import {main, params, el, link, button, author, date, api, alertBox, run} from "./app.js"
 
 // Only the renderer's HTML fields pass through here. Parse in an inert template,
@@ -62,7 +63,14 @@ export async function reader(id) {
     for (const v of revisions.versions) {
         versions.add(new Option("v" + v.n, v.n, false, v.n === doc.version))
     }
-    versions.onchange = () => location.assign(location.pathname + "?version=" + versions.value)
+    let source = params.get("view") === "source"
+    function address(version) {
+        const query = new URLSearchParams()
+        if (version) query.set("version", version)
+        if (source) query.set("view", "source")
+        return location.pathname + (query.size ? "?" + query : "")
+    }
+    versions.onchange = () => location.assign(address(versions.value))
     const error = alertBox()
     const remove = button("Delete document", () => {
         if (confirm("Delete this document, all versions and all comments? This cannot be undone.")) {
@@ -73,13 +81,6 @@ export async function reader(id) {
             })
         }
     }, "danger")
-    const menu = el("details", "", el("summary", "", "•••"), remove)
-    menu.firstChild.ariaLabel = "Document menu"
-    main.append(el("h1", "", doc.title), el("div", "meta", author(doc.by), versions,
-        date(doc.at), menu), error)
-    if (old) main.append(el("p", "notice", "Older version · Read only. ",
-        link("Read the latest", location.pathname)))
-
     const article = markdown(doc.html, true)
     const blocks = new Map([...article.querySelectorAll("[data-line]")].map(b =>
         [Number(b.dataset.line), b]))
@@ -88,16 +89,80 @@ export async function reader(id) {
     const sheet = el("aside")
     sheet.hidden = true
     const count = doc.threads.filter(t => !t.resolved).length
-    const toggle = el("input")
-    toggle.type = "checkbox"
-    const prev = button("‹", () => step(-1))
-    const next = button("›", () => step(1))
-    prev.ariaLabel = "Previous thread"
-    next.ariaLabel = "Next thread"
-    const bar = el("div", "bar", count + " open", prev, next,
-        el("label", "", toggle, " Resolved"))
-    if (!old) bar.append(button("Comment", () => open(null)))
-    main.append(bar, el("article", "", article, gutter), end, sheet)
+    const toggle = icon(button("", () => {
+        toggle.ariaPressed = String(!resolved())
+        if (!resolved() && current?.resolved) close()
+        markers()
+    }), "resolved", "Show resolved threads")
+    toggle.ariaPressed = "false"
+    const resolved = () => toggle.ariaPressed === "true"
+    const prev = icon(button("", () => step(-1)), "prev", "Previous thread")
+    const next = icon(button("", () => step(1)), "next", "Next thread")
+    const bar = el("div", "bar", count + " open", prev, next, toggle)
+    if (!old) bar.append(icon(button("", () => open(null)), "comment", "Comment"))
+    const title = el("h1", "", doc.title)
+    title.title = doc.title
+    const actions = tools(doc, changeView, remove)
+    const header = el("header", "", icon(link("", "/"), "home", "Documents"), title,
+        el("div", "meta", author(doc.by), versions, date(doc.at, true)), bar, actions)
+    const latest = link("Read the latest", address())
+    const rendered = el("article", "", article, gutter)
+    const plain = el("pre", "source")
+    plain.tabIndex = 0
+    main.className = "reader"
+    main.querySelector("nav").replaceWith(header)
+    main.append(error)
+    if (old) main.append(el("p", "notice", "Older version · Read only. ", latest))
+    const drafts = el("div")
+    main.append(drafts, rendered, plain, end, sheet)
+    function display() {
+        icon(actions.firstChild, source ? "rendered" : "source",
+            source ? "Show rendered document" : "Show Markdown source", "m")
+        latest.href = address()
+        rendered.hidden = bar.hidden = end.hidden = drafts.hidden = source
+        plain.hidden = !source
+        if (source && !plain.childElementCount) {
+            // Two text nodes instead of a DOM element for every line.
+            const text = doc.markdown.replace(/\r\n?/g, "\n")
+            const count = text.split("\n").length
+            const numbers = el("span", "", Array.from({length:count}, (_, i) => i+1).join("\n"))
+            numbers.ariaHidden = "true"
+            plain.append(numbers, el("span", "", text))
+        }
+    }
+    display()
+
+    // Match the first visible passage to its source line, in either direction.
+    let previous
+    function changeView() {
+        if (busy) return
+        if (!sheet.hidden) close()
+        const top = header.offsetHeight + 8
+        const height = parseFloat(getComputedStyle(plain).lineHeight)
+        let line = 1, target
+        if (source) {
+            line += Math.max(0, Math.floor((top - plain.getBoundingClientRect().top - 8) / height))
+            for (const [n, block] of blocks) {
+                if (n > line && target) break
+                target = block
+            }
+        } else {
+            for (const [n, block] of blocks) {
+                line = n
+                if (block.getBoundingClientRect().bottom > top) break
+            }
+        }
+        const from = scrollY
+        source = !source
+        display()
+        history.replaceState(null, "", address(params.get("version")))
+        if (previous?.to === from) scrollTo(0, previous.from)
+        else if (!from) scrollTo(0, 0)
+        else if (source) scrollBy(0, plain.getBoundingClientRect().top + (line-1)*height + 8 - top)
+        else if (target) scrollBy(0, target.getBoundingClientRect().top - header.offsetHeight - 8)
+        position()
+        previous = {from, to:scrollY}
+    }
 
     const key = "draft:" + id + ":"
     // If a publication moved the passage, keep the draft on its original
@@ -111,7 +176,7 @@ export async function reader(id) {
                     if (sessionStorage.getItem(name)) open(null, null, name)
                     else resume.remove()
                 })
-                bar.before(resume)
+                drafts.append(resume)
             }
         }
     }
@@ -135,7 +200,7 @@ export async function reader(id) {
         open(lineOf(t), t)
     }
     function markers() {
-        visible = doc.threads.filter(t => !t.resolved || toggle.checked)
+        visible = doc.threads.filter(t => !t.resolved || resolved())
             .sort((a,b) => (lineOf(a) ?? Infinity) - (lineOf(b) ?? Infinity))
         prev.disabled = next.disabled = !visible.length
         gutter.replaceChildren()
@@ -171,6 +236,7 @@ export async function reader(id) {
         return link("v" + t.written_on.version, "?version=" + t.written_on.version)
     }
     function position() {
+        if (source) return
         let y = 0
         const top = article.getBoundingClientRect().top
         for (const mark of gutter.children) {
@@ -181,10 +247,6 @@ export async function reader(id) {
         end.style.marginTop = Math.max(32, y - article.offsetHeight) + "px"
     }
     new ResizeObserver(position).observe(article)
-    toggle.onchange = () => {
-        if (!toggle.checked && current?.resolved) close()
-        markers()
-    }
     markers()
 
     function choose(event) {
@@ -206,8 +268,7 @@ export async function reader(id) {
         returnTo?.focus({preventScroll:true})
     }
     document.addEventListener("keydown", e => {
-        if (e.key === "Escape") {
-            menu.open = false
+        if (e.key === "Escape" && !main.querySelector("dialog[open]")) {
             if (!sheet.hidden && main.contains(sheet)) close()
         }
     })
@@ -221,7 +282,8 @@ export async function reader(id) {
         if (selected) {
             const space = narrow ? sheet.getBoundingClientRect().top : innerHeight
             const rect = selected.getBoundingClientRect()
-            scrollBy(0, rect.top - Math.max(65, (space - rect.height + 55) / 2))
+            const top = header.offsetHeight
+            scrollBy(0, rect.top - Math.max(top + 6, (space - rect.height + top) / 2))
         }
     }
     window.visualViewport.addEventListener("resize", fit)
@@ -332,14 +394,15 @@ export async function reader(id) {
     let restoreThread
     window.addEventListener("pagehide", () => {
         sessionStorage.setItem(place, JSON.stringify({
-            url, y: scrollY, resolved: toggle.checked,
+            url, source, y: scrollY, resolved: resolved(),
             thread: busy ? restoreThread : sheet.hidden ? null : current?.id
         }))
     })
     const saved = JSON.parse(sessionStorage.getItem(place) || "null")
     sessionStorage.removeItem(place)
-    if (saved?.url === url && performance.getEntriesByType("navigation")[0]?.type !== "navigate") {
-        toggle.checked = saved.resolved
+    if (saved?.url === url && saved.source === source &&
+        performance.getEntriesByType("navigation")[0]?.type !== "navigate") {
+        toggle.ariaPressed = String(saved.resolved)
         markers()
         scrollTo(0, saved.y)
         const thread = visible.find(t => t.id === saved.thread)
@@ -350,7 +413,7 @@ export async function reader(id) {
     }
 
     const update = alertBox()
-    bar.before(update)
+    header.append(update)
     async function check() {
         if (document.hidden || busy || !main.contains(article)) return
         try {
@@ -358,7 +421,6 @@ export async function reader(id) {
             update.replaceChildren()
             if (JSON.stringify(fresh) !== JSON.stringify(doc)) {
                 update.append(button("Document updated · Refresh", () => location.reload()))
-                bar.prepend(update)
             }
         } catch (e) {
             update.textContent = e.message

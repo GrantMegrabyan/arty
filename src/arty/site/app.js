@@ -27,10 +27,10 @@ export function author(by) {
     return el("span", "author", by.name, el("small", "", by.kind))
 }
 
-export function date(at) {
+export function date(at, compact = false) {
     const d = new Date(at)
     const time = el("time", "", d.toLocaleDateString(undefined, {
-        month: "short", day: "numeric", year: "numeric"
+        month: "short", day: "numeric", year: compact ? undefined : "numeric"
     }))
     time.dateTime = at
     time.title = d.toLocaleString()

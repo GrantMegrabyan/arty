@@ -1,99 +1,122 @@
 :root {
     color-scheme: light dark;
-    --paper: #fcfbf7;
-    --ink: #242d2b;
-    --muted: #596662;
-    --line: #d9ded7;
-    --wash: #f0f1eb;
-    --accent: #16655b;
-    --hint: #dcefe6;
-    --rust: #984525;
-    --warm: #fae9d6;
-    --shadow: #17282319;
+    --paper: light-dark(#fcfbf7, #191e20);
+    --ink: light-dark(#242d2b, #ecece3);
+    --muted: light-dark(#596662, #b0bdbb);
+    --line: light-dark(#d9ded7, #394344);
+    --wash: light-dark(#f0f1eb, #232c2d);
+    --accent: light-dark(#16655b, #8fd8c0);
+    --hint: light-dark(#dcefe6, #23463e);
+    --rust: light-dark(#984525, #ffb58d);
+    --warm: light-dark(#fae9d6, #463023);
+    --shadow: light-dark(#17282319, #0005);
     background: var(--paper);
     color: var(--ink);
-    font: 16px/1.5 system-ui, sans-serif;
+    font: 15px/1.45 system-ui, sans-serif;
     overflow-wrap: anywhere;
 }
-@media (prefers-color-scheme: dark) {
-    :root {
-        --paper: #191e20;
-        --ink: #ecece3;
-        --muted: #b0bdbb;
-        --line: #394344;
-        --wash: #232c2d;
-        --accent: #8fd8c0;
-        --hint: #23463e;
-        --rust: #ffb58d;
-        --warm: #463023;
-        --shadow: #0005;
-    }
-}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 body { margin: 0 }
-main { width: min(100%, 784px); padding: 0 22px 20vh; margin: auto }
-a, button, summary, select { color: var(--accent); cursor: pointer }
+main { width: min(100%, 768px); padding: 0 22px 20vh; margin: auto }
+a, button, select { color: var(--accent); cursor: pointer }
 a { text-underline-offset: .2em }
-nav, .row, .head, .bar, .meta, form, .composer, .tabs {
-    display: flex; align-items: center; gap: 12px;
+nav, .row, .head, .meta, form, .composer, .tabs {
+    display: flex; align-items: center; gap: 8px;
 }
 nav, .row { justify-content: space-between; border-bottom: 1px solid var(--line) }
-nav { min-height: 70px; margin-bottom: 42px; font-weight: 550; font-size: .93rem }
+nav { min-height: 46px; margin-bottom: 14px; font-weight: 550; font-size: .93rem }
 nav a, .row { text-decoration: none; padding-block: 12px }
-.logo { font: italic bold 2rem Georgia, serif; letter-spacing: -.06em; color: var(--accent) }
-button, select, summary {
-    font: 600 14px system-ui, sans-serif; background: none; padding: 0 12px;
-    min-height: 42px; border: none; border-radius: 8px; white-space: nowrap;
+.logo { font: italic bold 1.7rem Georgia, serif; letter-spacing: -.06em; color: var(--accent) }
+button, select {
+    font: 600 14px system-ui, sans-serif; background: none; padding: 0 9px;
+    min-height: 36px; border: none; border-radius: 8px; white-space: nowrap;
 }
 button:disabled { opacity: .45; cursor: default }
-button:enabled:hover, summary:hover, .active { background: var(--hint) }
+button:enabled:hover, .active { background: var(--hint) }
 button.primary, button.primary:hover { background: var(--accent); color: var(--paper); padding-inline: 20px }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 input:not([type=checkbox]), textarea {
-    display: block; border-radius: 9px; padding: 10px 12px; font: inherit;
+    display: block; border-radius: 9px; padding: 7px 10px; font: inherit;
     width: 100%; min-width: 0; background: var(--paper); color: inherit; border: 1px solid var(--line);
 }
-form { align-items: end; flex-wrap: wrap; margin: 26px 0 }
+form { align-items: end; flex-wrap: wrap; margin: 14px 0 }
 form label { flex: 1 1 170px }
 .search { flex-wrap: nowrap; padding: 2px 6px; border-radius: 10px; background: var(--wash) }
 .search input[type=search] { border: none; background: none }
 .login { max-width: 340px; margin: 16vh auto }
 .login form { display: grid }
 .login input { margin-top: 6px }
-dialog, details button { background: var(--paper); color: var(--ink); border-radius: 12px;
+dialog { background: var(--paper); color: var(--ink); border-radius: 12px;
     border: 1px solid var(--line); box-shadow: 0 10px 35px var(--shadow) }
 dialog::backdrop { background: #11252466 }
 dialog pre { white-space: pre-wrap; user-select: all }
-h1, h2, h3 { font: bold 2.65rem/1.13 Georgia, serif; letter-spacing: -.035em; margin: .7em 0 .3em }
-h2 { font-size: 1.8rem; margin-top: 1.4em }
-h3 { font-size: 1.35rem }
-.row { padding-block: 21px; color: inherit }
-.row h2 { font-size: 1.42rem; margin: 0 0 8px; letter-spacing: -.02em }
+h1, h2, h3 { font: bold 1.85rem/1.2 Georgia, serif; letter-spacing: -.035em; margin: .7em 0 .3em }
+h2 { font-size: 1.36rem; margin-top: 1em }
+h3 { font-size: 1.12rem }
+.row { padding-block: 9px; color: inherit }
+.row h2 { font-size: 1.2rem; margin: 0 0 2px; letter-spacing: -.02em }
 a.row:hover h2 { color: var(--accent) }
 .counts { display: flex; flex-direction: column; white-space: nowrap; align-items: end;
-    gap: 5px; color: var(--muted); font-size: .84rem }
+    gap: 2px; color: var(--muted); font-size: .84rem }
 .waiting, .notice { color: var(--rust); background: var(--warm); padding: 4px 9px; border-radius: 6px }
-.notice { padding: 12px }
+.notice { padding: 7px }
 .meta, .empty { color: var(--muted); font-size: .9rem; flex-wrap: wrap; gap: 5px 12px }
 .author { font-weight: 600; color: var(--ink) }
 small { font-weight: 450; color: var(--muted); margin-left: 5px; font-size: .88em }
 time { white-space: nowrap }
-details { position: relative; margin-left: auto }
-summary { display: grid; place-items: center; list-style: none }
-details button { position: absolute; top: 100%; right: 0; z-index: 3 }
 .danger, .error { color: var(--rust) }
 .error:not(:empty) { flex-basis: 100%; padding: 10px 0 }
-.bar { position: sticky; top: 0; z-index: 2; background: var(--paper); margin: 16px 0 28px;
-    border-block: 1px solid var(--line); min-height: 54px; font-size: .9rem; gap: 4px; flex-wrap: wrap }
-.bar label { margin-left: auto; padding: 10px 0; cursor: pointer }
-.bar input { vertical-align: middle; accent-color: var(--accent); width: 16px; height: 16px }
-.bar button[aria-label], .head button:last-child { font-size: 23px; width: 40px; padding: 0 }
+.head button:last-child { font-size: 22px; padding: 0; width: 36px }
+main.reader { width: 100%; padding-inline: 0 }
+.reader > :where(article, footer, .notice, .error, div:not(.toast)) {
+    width: min(100% - 28px, 748px); margin-inline: auto;
+}
+.reader > article { margin-top: 16px }
+header, .tools, .extra, .bar, .icon { display: flex; align-items: center }
+header {
+    position: sticky; top: 0; z-index: 3; padding: 3px 12px; gap: 8px;
+    background: var(--paper); border-bottom: 1px solid var(--line);
+}
+header .error:not(:empty) { position: absolute; top: 100%; right: 8px; padding: 0 6px;
+    background: var(--paper); border: 1px solid var(--line); border-radius: 6px }
+header h1, header .author {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+header h1 { font: 600 1rem system-ui, sans-serif; letter-spacing: -.01em; flex: 1; margin: 0 }
+header .meta { flex-wrap: nowrap; gap: 4px; min-width: 0 }
+header .author { max-width: 12vw }
+header small { display: none }
+header select { padding-inline: 4px }
+.bar { gap: 0; font-size: .87rem; white-space: nowrap; color: var(--muted); margin-left: 8px }
+.tools { border-left: 1px solid var(--line); padding-left: 8px }
+.icon { justify-content: center; padding: 0; width: 36px; height: 36px; border-radius: 6px }
+.icon:hover, .icon[aria-pressed=true], .icon[aria-expanded=true] { background: var(--hint) }
+.icon svg { width: 19px; fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round }
+.icon[aria-expanded] { display: none }
+.icon[aria-expanded] svg { stroke-width: 3.5 }
+.toast:not(:empty) { position: fixed; z-index: 5; top: 56px; right: 16px; padding: 6px 12px;
+    background: var(--accent); color: var(--paper); border-radius: 6px }
+.help { width: min(320px, 90vw) }
+.help h2 { margin-top: 0 }
+.help button { margin-top: 8px }
+kbd { padding: 1px 8px; border: 1px solid var(--line); border-radius: 4px }
+.source { display: flex; padding: 0; margin: 0; background: none; line-height: 21px;
+    border-radius: 0; font-variant-ligatures: none }
+.source span { padding: 8px 12px }
+.source span:first-child { position: sticky; left: 0; background: var(--wash);
+    color: var(--muted); text-align: right; user-select: none }
+.markdown :is(p, ul, ol, blockquote, pre, .scroll) { margin-block: .6em }
+.markdown :is(h4,h5,h6) { margin-block: .8em .25em }
+.markdown li > :is(ul,ol) { margin-block: 0 }
 article { position: relative; padding-right: 48px; display: flow-root;
-    font: 1.24rem/1.72 Georgia, "Times New Roman", serif }
+    font: 1.05rem/1.5 system-ui, sans-serif }
 article .markdown > :first-child { margin-top: 0 }
 article .markdown > :last-child { margin-bottom: 0 }
-[data-line] { scroll-margin: 76px; cursor: pointer; border-radius: 3px }
+[data-line] { scroll-margin: 96px; cursor: pointer; border-radius: 3px }
 .selected { background: var(--warm); box-shadow: 0 0 0 4px var(--warm) }
 .mark { position: absolute; right: 0; padding: 0; width: 36px; min-height: 36px;
     background: var(--hint); border-radius: 50% 50% 50% 4px; border: 2px solid var(--paper) }
@@ -104,55 +127,66 @@ blockquote { border-left: 3px solid var(--accent); margin-inline: 0; padding-lef
 img { max-width: 100% }
 ul, ol { padding-left: 1.5em }
 pre, .scroll, .tabs { overflow: auto }
-pre, code { background: var(--wash); font: .91rem/1.65 monospace; border-radius: 5px }
-pre { padding: 16px }
+pre, code { background: var(--wash); font: .9rem/1.45 monospace; border-radius: 5px }
+pre { padding: 10px }
 .k, .kn, .kd, .s, .s1, .s2, .mi { color: var(--rust) }
 .nf, .nb, .c, .c1, .kc { color: var(--accent) }
 table { border-collapse: collapse; width: 100%; font: .94rem/1.5 system-ui, sans-serif; text-align: left }
-th, td { border-bottom: 1px solid var(--line); padding: 10px; overflow-wrap: normal }
+th, td { border-bottom: 1px solid var(--line); padding: 5px 8px; overflow-wrap: normal }
 th { background: var(--wash) }
 .align-center { text-align: center }
 .align-right { text-align: right }
 .align-left { text-align: left }
-aside { position: fixed; z-index: 4; background: var(--paper); padding: 0 18px;
+aside { position: fixed; z-index: 4; background: var(--paper); padding: 0 12px;
     display: flex; flex-direction: column; box-shadow: 0 5px 35px var(--shadow);
-    border: 1px solid var(--line); border-radius: 16px; inset: 6vh 2vw auto auto;
+    border: 1px solid var(--line); border-radius: 16px; inset: 64px 2vw auto auto;
     width: min(34vw, 430px); max-height: 88vh }
-.head { padding: 7px 0; border-bottom: 1px solid var(--line) }
+.head { padding: 3px 0; border-bottom: 1px solid var(--line) }
 .head strong { margin-right: auto }
 .conversation { overflow: auto; overscroll-behavior: contain; padding: 8px 3px; flex: 1 1 auto }
-.conversation section { padding-top: 12px }
+.conversation section { padding-top: 5px }
 .conversation .markdown > p { margin: .35em 0 .8em }
-.composer { border-top: 1px solid var(--line); padding: 12px 0; flex-wrap: wrap }
+.composer { border-top: 1px solid var(--line); padding: 7px 0; flex-wrap: wrap }
 .composer textarea { flex: 1; resize: vertical; max-height: 25vh }
 .reading { padding-bottom: 65vh }
 @media (min-width: 1041px) {
-    main.reading { margin-left: max(1vw, (100vw - 1240px)/2); width: min(62vw, 784px) }
+    main.reading > article, main.reading > footer { margin-left: max(1vw, (100vw - 1240px)/2); width: min(62vw, 768px) }
 }
 @media (max-width: 1040px) {
     aside { inset: auto 0 0; width: 100%; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom) }
 }
-@media (max-width: 600px) {
-    main { padding-inline: 17px }
-    h1 { font-size: 2.1rem }
-    nav { min-height: 58px; margin-bottom: 28px }
-    article { font-size: 1.14rem; line-height: 1.64; padding-right: 34px }
-    article h2 { font-size: 1.52rem }
-    .mark { right: -8px }
-    .bar { font-size: .81rem; gap: 0 }
-    .bar button { padding-inline: 6px }
-    .bar button[aria-label] { width: 34px }
-    .row h2 { font-size: 1.26rem }
-    .meta { font-size: .84rem; column-gap: 8px }
-    .counts { font-size: .78rem }
-    .head { gap: 4px }
-    .head button { padding-inline: 6px }
-    .composer { padding: 8px 0 }
-    .composer textarea { padding: 6px }
+@media (max-width: 960px) {
+    header { flex-wrap: wrap; padding: 0 6px; gap: 0 }
+    header h1 { margin-left: 4px; flex: 1 0 calc(100% - 206px) }
+    header .meta { order: 1; flex: 1 0 50px; min-width: 0; font-size: .79rem; padding-left: 6px }
+    header .author { max-width: none }
+    header select { font-size: 13px; max-width: 62px }
+    .tools { border: none; padding: 0 }
+    .bar { order: 2; font-size: .8rem; margin-left: 4px }
+    .icon, .icon[aria-expanded] { display: flex; width: 40px; height: 40px }
+    .extra { display: none; position: absolute; top: 40px; right: 6px; padding: 4px;
+        background: var(--paper); box-shadow: 0 4px 16px var(--shadow);
+        border: 1px solid var(--line); border-radius: 8px }
+    .extra.expanded { display: flex }
+    button, select { min-height: 40px }
+    .mark { width: 40px; min-height: 40px }
+    input:not([type=checkbox]), textarea { font-size: 16px }
 }
-.dates { margin-top: 6px }
-.bar { box-shadow: 10px 0 var(--paper), -10px 0 var(--paper) }
-.bar label { margin-right: 6px }
 @media (max-width: 600px) {
+    main { padding-inline: 14px }
+    h1 { font-size: 1.55rem }
+    article { font-size: 1rem; padding-right: 36px }
+    article h2 { font-size: 1.25rem }
+    .mark { right: -10px }
+    .row h2 { font-size: 1.13rem }
+    .meta { font-size: .83rem; column-gap: 4px }
+    .counts { font-size: .78rem }
+    .head { gap: 2px }
+    .head button { padding-inline: 6px }
+    .composer textarea { padding: 6px }
     .dates { display: grid }
 }
+@media (max-width: 349px) {
+    header time { display: none }
+}
+.dates { margin-top: 4px }

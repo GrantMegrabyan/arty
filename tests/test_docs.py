@@ -326,3 +326,26 @@ def test_answers_with_untrusted_text_have_a_fixed_type(client: Client, token: st
 def test_times(agent: Api) -> None:
     agent.publish("a")
     assert re.fullmatch(access.moment()[:11] + r"\d\d:\d\d:\d\dZ", agent("GET", "/docs/a")[1]["at"])
+
+
+@pytest.mark.parametrize("output", ["raw", "download"])
+def test_markdown_export(client: Client, agent: Api, owner: Api, output: str) -> None:
+    text = "<script>alert(1)</script>\r\n\nCafé"
+    assert agent.publish("note", text)[0] == 201
+    assert agent.publish("note", "Latest", 1)[0] == 200
+    path = "/docs/note?format=" + output
+    assert client.request("GET", path)[0] == 401
+    assert agent("GET", path) == (200, b"Latest")
+    for caller in (owner, agent):
+        status, body, headers = client.request("GET", path + "&version=1", **caller.credential)
+        assert status == 200 and body == text.encode()
+        assert headers["Content-Type"] == "text/plain; charset=utf-8"
+        assert headers["X-Content-Type-Options"] == "nosniff"
+        assert headers["Cache-Control"] == "no-store"
+        assert "default-src 'none'" in headers["Content-Security-Policy"]
+        if output == "download":
+            assert headers["Content-Disposition"] == 'attachment; filename="note.md"'
+        else:
+            assert "Content-Disposition" not in headers
+    assert agent("GET", path + "&version=3")[0] == 404
+    assert agent("GET", "/docs/note?format=other")[0] == 400

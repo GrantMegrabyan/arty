@@ -107,6 +107,12 @@ manage tokens. If a token leaks, revoke it in Settings.
 Once a document is there, tap a passage to comment, or its number to read the discussion. Choose
 **New thread** there to start another discussion on the same passage.
 
+Press **?** in a document for keyboard shortcuts. Switch to numbered Markdown with **m** and
+back to the rendered view to comment. Copy Markdown with **c** or the current link with **l**.
+The link keeps the view and any version you selected. Open plain text with **r** or download
+the displayed version with **d**. Press **t** to cycle through automatic, light and dark themes.
+Your browser remembers the theme. On a phone, open **•••** for more controls.
+
 ## Forgotten password
 
 Run the same command as at the start. It sets a new name and password and signs every device out.
