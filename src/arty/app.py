@@ -27,6 +27,16 @@ MAX_DOCUMENT_BODY = MAX_JSON_BYTES_PER_BYTE * docs.MAX_MARKDOWN + MAX_BODY
 MAX_COMMENT_BODY = MAX_JSON_BYTES_PER_BYTE * threads.MAX_COMMENT + MAX_BODY
 MAX_LIST = 200
 MAX_QUERY = 200
+POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+SITE = Path(__file__).with_name("site")
+ASSETS = {
+    "/site/app.js": ("app.js", "text/javascript"),
+    "/site/reader.js": ("reader.js", "text/javascript"),
+    "/site/style.css": ("style.css", "text/css"),
+}
 
 
 @dataclass(frozen=True)
@@ -283,12 +293,17 @@ def create_app(database: Path, base_url: str) -> "WSGIApplication":
                 error("unavailable", "The database cannot be used."),
             )
         headers = {
+            "Content-Security-Policy": POLICY,
+            "Referrer-Policy": "same-origin",
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
             **answer.headers,
         }
         body = b""
-        if answer.status != HTTPStatus.NO_CONTENT:
+        if isinstance(answer.body, bytes):
+            body = answer.body
+            headers["Content-Length"] = str(len(body))
+        elif answer.status != HTTPStatus.NO_CONTENT:
             body = json.dumps(answer.body, separators=(",", ":")).encode()
             headers |= {"Content-Type": "application/json", "Content-Length": str(len(body))}
         start_response(f"{answer.status.value} {answer.status.phrase}", list(headers.items()))
@@ -301,6 +316,17 @@ def respond(
     environ: "WSGIEnvironment", database: Path, base_url: str, checker: access.SignIn
 ) -> Answer:
     method, path = environ["REQUEST_METHOD"], environ["PATH_INFO"]
+    if method == "GET":
+        asset = ASSETS.get(path)
+        if path in ("/", "/settings") or (path.startswith("/d/") and docs.valid_id(path[3:])):
+            asset = ("index.html", "text/html")
+        if asset:
+            name, media = asset
+            return Answer(
+                HTTPStatus.OK,
+                (SITE / name).read_bytes(),
+                {"Content-Type": media + "; charset=utf-8"},
+            )
     if (method, path) == ("GET", "/health"):
         return health(database)
     for route in ROUTES:

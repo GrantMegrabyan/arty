@@ -100,7 +100,7 @@ def test_health_fails_on_a_damaged_database(port: int, data: Path) -> None:
     assert request(port, "GET", "/health")[0] == 503
 
 
-@pytest.mark.parametrize(("method", "path"), [("GET", "/"), ("POST", "/health")])
+@pytest.mark.parametrize(("method", "path"), [("GET", "/missing"), ("POST", "/health")])
 def test_anything_else_is_not_found(port: int, method: str, path: str) -> None:
     status, _, body = request(port, method, path)
     assert status == 404
@@ -154,3 +154,37 @@ def test_the_largest_document(port: int, data: Path) -> None:
         assert (response.status, json.loads(response.read())["version"]) == (201, 1)
         connection.request("GET", "/api/v1/docs/large?version=1", headers=headers)
         assert json.loads(connection.getresponse().read())["markdown"] == markdown
+
+
+@pytest.mark.parametrize(
+    ("path", "media"),
+    [
+        ("/", "text/html"),
+        ("/settings", "text/html"),
+        ("/d/river", "text/html"),
+        ("/site/app.js", "text/javascript"),
+        ("/site/reader.js", "text/javascript"),
+        ("/site/style.css", "text/css"),
+        ("/api/v1/me", "application/json"),
+    ],
+)
+def test_security_headers(port: int, path: str, media: str) -> None:
+    with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=10)) as connection:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        assert response.status == (401 if path == "/api/v1/me" else 200)
+        assert response.headers.get_content_type() == media
+        assert response.headers["Content-Security-Policy"] == (
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        )
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["Referrer-Policy"] == "same-origin"
+        assert response.headers["Cache-Control"] == "no-store"
+        assert int(response.headers["Content-Length"]) == len(response.read()) > 0
+
+
+def test_only_named_pages_and_assets(port: int) -> None:
+    for path in ("/site/../app.py", "/site/index.html", "/d/", "/d/a/b", "/d/-bad", "/app.py"):
+        assert request(port, "GET", path)[0] == 404
+    assert request(port, "POST", "/")[0] == 404

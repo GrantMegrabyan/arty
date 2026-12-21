@@ -1,10 +1,15 @@
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Thread
+from wsgiref.simple_server import make_server
 
 import pytest
-from pages import BASE, Server
-from playwright.sync_api import Browser, Error, Page, expect, sync_playwright
+from conftest import PASSWORD, Api, Client
+from pages import RIVER, TITLE, Server
+from playwright.sync_api import Browser, Error, Page, Route, expect, sync_playwright
+
+from arty.app import create_app
 
 
 @pytest.fixture(scope="module")
@@ -29,13 +34,24 @@ def browser() -> Iterator[Browser]:
 
 
 @pytest.fixture
-def server() -> Server:
-    return Server()
+def server(client: Client, agent: Api) -> Iterator[Server]:
+    with make_server("127.0.0.1", 0, client.app) as http:
+        base = f"http://localhost:{http.server_port}"
+        http.set_app(create_app(client.path, base))
+        thread = Thread(target=http.serve_forever, args=(0.02,))
+        thread.start()
+        try:
+            yield Server(base, agent)
+        finally:
+            http.shutdown()
+            thread.join()
 
 
 @pytest.fixture
-def page(browser: Browser, server: Server) -> Iterator[Page]:
-    page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+def visitor(browser: Browser, server: Server) -> Iterator[Page]:
+    page = browser.new_page(
+        base_url=server.base, viewport={"width": 390, "height": 844}, has_touch=True
+    )
     page.set_default_timeout(3000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -46,16 +62,31 @@ def page(browser: Browser, server: Server) -> Iterator[Page]:
     assert not server.outside
 
 
-def test_sign_in_search(page: Page, server: Server) -> None:
-    server.signed_in = False
-    page.goto(BASE + "/d/river")
-    page.locator("[autocomplete=current-password]").fill("example")
+@pytest.fixture
+def page(visitor: Page, server: Server, owner: Api) -> Page:
+    server.seed(owner)
+    visitor.goto("/")
+    visitor.locator("[autocomplete=current-password]").fill(PASSWORD)
+    visitor.keyboard.press("Enter")
+    visitor.locator(".row").first.wait_for()
+    server.calls.clear()
+    return visitor
+
+
+def test_sign_in_search(visitor: Page, server: Server, owner: Api) -> None:
+    page = visitor
+    for n in range(50):
+        title = "Mapping the night sky" if n == 0 else f"Field notes {n}"
+        assert server.agent.publish(f"notes-{n}", title=title)[0] == 201
+    server.seed(owner)
+    page.goto("/d/river")
+    page.locator("[autocomplete=current-password]").fill(PASSWORD)
     page.keyboard.press("Enter")
     expect(page.locator("main > h1")).to_have_text("A river at first light")
     page.get_by_text("‹ Documents").click()
     expect(page.locator(".waiting")).to_have_text("1 waiting")
     page.get_by_text("Load more").click()
-    expect(page.locator(".row")).to_have_count(5)
+    expect(page.locator(".row")).to_have_count(51)
     for term, count in [("night sky", 1), ("nothing", 0)]:
         page.get_by_role("searchbox").fill(term)
         page.keyboard.press("Enter")
@@ -66,7 +97,7 @@ def test_sign_in_search(page: Page, server: Server) -> None:
 @pytest.mark.parametrize("width", [360, 390, 1360])
 def test_read(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
-    page.goto(BASE + "/d/river")
+    page.goto("/d/river")
     page.locator('[data-line="5"]').tap()
     expect(page.locator("textarea")).to_be_visible()
     assert page.evaluate("""() => {
@@ -87,7 +118,7 @@ def test_read(page: Page, width: int) -> None:
 
 
 def test_threads(page: Page, server: Server) -> None:
-    page.goto(BASE + "/d/river")
+    page.goto("/d/river")
     page.locator('[data-at="5"]').click()
     expect(page.locator(".notice")).to_contain_text("changed")
     expect(page.locator("aside small")).to_have_text("agent")
@@ -98,25 +129,25 @@ def test_threads(page: Page, server: Server) -> None:
     page.get_by_label("Next thread").click()
     page.get_by_text("Resolve", exact=True).click()
     page.wait_for_event("load")
-    assert ("PATCH", "threads/6", {"resolved": True}) in server.calls
+    assert ("PATCH", f"threads/{server.ids[5]}", {"resolved": True}) in server.calls
     expect(page.locator('[data-at="7"]')).to_have_count(0)
     page.get_by_label("Resolved").check()
     page.locator('[data-at="7"]').click()
     page.get_by_text("Reopen").click()
     page.wait_for_event("load")
-    assert ("PATCH", "threads/3", {"resolved": False}) in server.calls
+    assert ("PATCH", f"threads/{server.ids[2]}", {"resolved": False}) in server.calls
     page.get_by_label("Close discussion").click()
     page.locator("footer .excerpt").last.click()
     expect(page.locator("aside a")).to_have_attribute("href", "?version=1")
     page.locator("textarea").fill("Still relevant")
     page.get_by_text("Reply", exact=True).click()
     page.wait_for_event("load")
-    assert any(path == "threads/4/comments" for _, path, _ in server.calls)
+    assert any(path == f"threads/{server.ids[3]}/comments" for _, path, _ in server.calls)
 
 
 @pytest.mark.parametrize("selector", ['[data-line="1"]', ".bar button:last-child"])
 def test_retry(page: Page, server: Server, selector: str) -> None:
-    page.goto(BASE + "/d/river")
+    page.goto("/d/river")
     page.locator(selector).click()
     page.locator("textarea").fill("My draft")
     page.reload()
@@ -135,7 +166,7 @@ def test_retry(page: Page, server: Server, selector: str) -> None:
 
 
 def test_history_delete_and_refresh(page: Page, server: Server) -> None:
-    page.goto(BASE + "/d/river")
+    page.goto("/d/river")
     page.locator("select").select_option("1")
     page.locator(".mark").first.click()
     expect(page.locator("aside")).to_be_visible()
@@ -143,7 +174,7 @@ def test_history_delete_and_refresh(page: Page, server: Server) -> None:
     page.keyboard.press("Escape")
     page.get_by_text("Read the latest").click()
     expect(page.locator("select")).to_have_value("2")
-    server.html += "<p>New text</p>"
+    assert server.agent.publish("river", RIVER + "New text", 2)[0] == 200
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.get_by_text("Document updated", exact=False)).to_be_visible()
     page.locator("summary").click()
@@ -161,15 +192,16 @@ def test_history_delete_and_refresh(page: Page, server: Server) -> None:
 
 def test_settings(page: Page, server: Server) -> None:
     page.context.grant_permissions(["clipboard-write", "clipboard-read"])
-    page.goto(BASE + "/settings")
+    page.goto("/settings")
     expect(page.get_by_text("Last used", exact=False)).to_be_visible()
     page.get_by_label("Agent name").fill("builder")
     page.get_by_text("Create token").click()
     page.get_by_text("Copy", exact=True).click()
     expect(page.get_by_text("Copied")).to_be_visible()
-    assert page.evaluate("navigator.clipboard.readText()") == "sample only"
+    shown = page.locator("dialog pre").inner_text()
+    assert shown and page.evaluate("navigator.clipboard.readText()") == shown
     page.get_by_text("Done").click()
-    expect(page.get_by_text("sample only")).to_have_count(0)
+    expect(page.locator("dialog pre")).to_have_count(0)
     page.once("dialog", lambda d: d.accept())
     page.get_by_text("Revoke").first.click()
     expect(page.get_by_text("Revoke")).to_have_count(1)
@@ -183,20 +215,49 @@ def test_hostile(page: Page, server: Server) -> None:
         '<script>window.bad=true</script><img src="https://remote.example.com/x" '
         'onerror="window.bad=true"><a href="java&#10;script:alert(1)">click</a>'
     )
-    server.docs[0]["title"] = attack
-    server.html += attack
-    server.threads[0]["comments"][0]["html"] = attack
-    server.threads[0]["comments"][0]["by"] = {"name": attack, "kind": "agent"}
-    page.goto(BASE + "/d/river")
+    markdown = attack + "\n\n[bad](javascript:alert(1)) ![photo](https://remote.example.com/x)"
+    assert server.agent.publish("bad", markdown, title=attack)[0] == 201
+    assert (
+        server.agent(
+            "POST",
+            "/docs/bad/threads",
+            dict(version=1, line=1, body=markdown, request_id="hostile"),
+        )[0]
+        == 201
+    )
+    page.goto("/d/bad")
     page.locator(".mark").first.click()
+    for selector in ["article", "aside section"]:
+        expect(page.locator(selector)).to_contain_text("<script>")
+        expect(page.locator(selector + " a").filter(has_text="photo")).to_have_attribute(
+            "rel", "noopener noreferrer"
+        )
+    expect(page.locator("a[href^='javascript:']")).to_have_count(0)
     expect(page.locator("main > h1")).to_have_text(attack)
+    expect(page.locator("main script,[onerror],img[src]")).to_have_count(0)
+    expect(page.locator("a[href]").filter(has_text="click")).to_have_count(0)
+    assert not page.evaluate("window.bad")
+
+    # Also exercise the browser's guard if unsafe HTML ever reaches it.
+    def unsafe(route: Route) -> None:
+        response = route.fetch()
+        doc = response.json()
+        doc["html"] += attack
+        comment = doc["threads"][0]["comments"][0]
+        comment["html"] = attack
+        comment["by"]["name"] = attack
+        route.fulfill(response=response, json=doc)
+
+    page.route("**/docs/bad?html=1", unsafe)
+    page.reload()
+    expect(page.locator("aside .author")).to_contain_text(attack)
     expect(page.locator("main script,[onerror],img[src]")).to_have_count(0)
     expect(page.locator("a[href]").filter(has_text="click")).to_have_count(0)
     assert not page.evaluate("window.bad")
 
 
 def test_selection_and_mobile_keyboard(page: Page) -> None:
-    page.goto(BASE + "/d/river")
+    page.goto("/d/river")
     block = page.locator('[data-line="1"]')
     block.evaluate("""e => {
         getSelection().selectAllChildren(e)
@@ -213,15 +274,15 @@ def test_selection_and_mobile_keyboard(page: Page) -> None:
 
 def test_list_failure(page: Page, server: Server) -> None:
     server.fail = "docs"
-    page.goto(BASE)
+    page.goto("/")
     expect(page.get_by_role("alert")).to_contain_text("Try again")
     server.fail = ""
     page.get_by_text("Retry").click()
-    expect(page.locator(".row")).to_have_count(4)
+    expect(page.locator(".row")).to_have_count(1)
 
 
 def test_draft_after_publish(page: Page, server: Server) -> None:
-    page.goto(BASE + "/d/river")
+    page.goto("/d/river")
     page.locator(".mark").first.wait_for()
     page.evaluate("""sessionStorage.setItem("draft:river:1:12", JSON.stringify({
         version:1, line:12, body:"Earlier note", request_id:"sample"
@@ -239,7 +300,7 @@ def test_draft_after_publish(page: Page, server: Server) -> None:
 @pytest.mark.parametrize("width", [390, 1360])
 def test_keep_place(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 844})
-    page.goto(BASE + "/d/river")
+    page.goto("/d/river")
     paragraph = page.locator('[data-line="80"]')
     paragraph.scroll_into_view_if_needed()
     page.reload()
@@ -255,7 +316,7 @@ def test_keep_place(page: Page, width: int) -> None:
 
 
 def test_step_by_keyboard(page: Page) -> None:
-    page.goto(BASE + "/d/river")
+    page.goto("/d/river")
     page.get_by_label("Next thread").press("Enter")
     page.keyboard.press("Enter")
     expect(page.locator(".selected")).to_have_attribute("data-line", "5")
@@ -265,7 +326,7 @@ def test_step_by_keyboard(page: Page) -> None:
 
 
 def test_refresh_with_fragment(page: Page, server: Server) -> None:
-    page.goto(BASE + "/d/river#part")
+    page.goto("/d/river#part")
     page.locator(".mark").first.wait_for()
     server.fail = "docs/river"
     page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -273,7 +334,7 @@ def test_refresh_with_fragment(page: Page, server: Server) -> None:
     server.fail = ""
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.get_by_text("Try again shortly.")).to_have_count(0)
-    server.html += "<p>New passage</p>"
+    assert server.agent.publish("river", RIVER + "New passage", 2)[0] == 200
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     page.get_by_text("Document updated", exact=False).click()
     expect(page.get_by_text("New passage")).to_be_visible()
@@ -281,6 +342,75 @@ def test_refresh_with_fragment(page: Page, server: Server) -> None:
 
 def test_proxy_failure(page: Page, server: Server) -> None:
     server.fail = "proxy"
-    page.goto(BASE)
+    page.goto("/")
     expect(page.get_by_role("alert")).to_contain_text("Please try again")
     expect(page.get_by_text("Retry")).to_be_visible()
+
+
+def test_another_thread(page: Page) -> None:
+    page.goto("/d/river")
+    marker = page.locator('[data-at="1"]')
+    marker.tap()
+    page.locator("textarea").fill("Unfinished reply")
+    page.get_by_text("New thread").tap()
+    expect(page.locator("textarea")).to_be_focused()
+    page.locator("textarea").fill("What time was sunrise?")
+    page.locator(".primary").tap()
+    expect(marker).to_have_text("2")
+    expect(page.locator("aside section")).to_contain_text("What time was sunrise?")
+    page.get_by_text("Thread 1").click()
+    expect(page.locator("textarea")).to_have_value("Unfinished reply")
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+@pytest.mark.parametrize("dark", [False, True])
+def test_discussion(visitor: Page, agent: Api, width: int, dark: bool) -> None:
+    page = visitor
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(color_scheme="dark" if dark else "light")
+    text = RIVER.split("Site |")[0]
+    assert agent.publish("river", text, title=TITLE)[0] == 201
+    page.goto("/")
+    page.locator("[autocomplete=current-password]").fill(PASSWORD)
+    page.keyboard.press("Enter")
+    page.get_by_role("searchbox").fill("river")
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/?q=river")
+    page.get_by_text(TITLE).tap()
+    page.locator('[data-line="5"]').tap()
+    question = "Did we record on both banks?"
+    page.locator("textarea").fill(question)
+    page.locator(".primary").tap()
+    expect(page.locator("aside section")).to_contain_text(question)
+    (event,) = agent("GET", "/events")[1]["events"]
+    assert event["comment"]["body"] == question
+    assert event["thread"]["written_on"]["line"] == 5
+    path = "/threads/" + event["thread"]["id"]
+    answer = "Yes, three sites on each bank. I added that detail."
+    assert agent("POST", path + "/comments", dict(body=answer, request_id="reply"))[0] == 201
+    revised = text.replace("along the water", "along the water, three on each bank")
+    assert agent.publish("river", revised, 1, TITLE)[0] == 200
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.get_by_text("Document updated", exact=False).tap()
+    expect(page.locator("article")).to_contain_text("three on each bank")
+    expect(page.locator("aside")).to_contain_text(answer)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    expect(page.get_by_text("New thread")).to_be_in_viewport(ratio=1)
+    page.get_by_text("Resolve", exact=True).tap()
+    expect(page.locator(".bar")).to_contain_text("0 open")
+    assert agent("GET", path)[1]["resolved"]
+
+
+def test_clear_earlier_draft(page: Page, server: Server) -> None:
+    page.goto("/d/river")
+    page.locator('[data-line="1"]').tap()
+    page.locator("textarea").fill("A draft")
+    assert server.agent.publish("river", RIVER + "New text", 2)[0] == 200
+    page.reload()
+    resume = page.get_by_text("Resume draft from v2")
+    resume.tap()
+    page.locator("textarea").fill("")
+    page.keyboard.press("Escape")
+    resume.tap()
+    expect(resume).to_have_count(0)
+    expect(page.locator("aside")).to_be_hidden()

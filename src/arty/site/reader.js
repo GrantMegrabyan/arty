@@ -107,8 +107,10 @@ export async function reader(id) {
             if (!name.startsWith(key)) continue
             const draft = JSON.parse(sessionStorage.getItem(name))
             if (draft.version && draft.version !== doc.version) {
-                const resume = button("Resume draft from v" + draft.version, () =>
-                    open(null, null, name))
+                const resume = button("Resume draft from v" + draft.version, () => {
+                    if (sessionStorage.getItem(name)) open(null, null, name)
+                    else resume.remove()
+                })
                 bar.before(resume)
             }
         }
@@ -251,6 +253,11 @@ export async function reader(id) {
             body.append(tabs)
         }
         if (t) {
+            if (!old && selected) header.insertBefore(button("New thread", () => {
+                if (busy) return
+                open(line)
+                sheet.querySelector("textarea").focus({preventScroll:true})
+            }), dismiss)
             if (!old && ["changed", "removed"].includes(t.now.state)) {
                 body.append(el("p", "notice", t.now.state === "changed" ?
                     "The text has changed since " : "Text removed since ", original(t)),

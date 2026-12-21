@@ -145,6 +145,8 @@ aside { position: fixed; z-index: 4; background: var(--paper); padding: 0 18px;
     .row h2 { font-size: 1.26rem }
     .meta { font-size: .84rem; column-gap: 8px }
     .counts { font-size: .78rem }
+    .head { gap: 4px }
+    .head button { padding-inline: 6px }
     .composer { padding: 8px 0 }
     .composer textarea { padding: 6px }
 }
