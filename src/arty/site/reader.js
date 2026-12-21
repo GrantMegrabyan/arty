@@ -111,7 +111,8 @@ export async function reader(id) {
     plain.tabIndex = 0
     main.className = "reader"
     main.querySelector("nav").replaceWith(header)
-    main.append(error)
+    const notices = el("div", "notices", error)
+    header.append(notices)
     if (old) main.append(el("p", "notice", "Older version · Read only. ", latest))
     const drafts = el("div")
     main.append(drafts, rendered, plain, end, sheet)
@@ -156,12 +157,12 @@ export async function reader(id) {
         source = !source
         display()
         history.replaceState(null, "", address(params.get("version")))
-        if (previous?.to === from) scrollTo(0, previous.from)
+        if (previous?.to === from && previous.width === innerWidth) scrollTo(0, previous.from)
         else if (!from) scrollTo(0, 0)
         else if (source) scrollBy(0, plain.getBoundingClientRect().top + (line-1)*height + 8 - top)
         else if (target) scrollBy(0, target.getBoundingClientRect().top - header.offsetHeight - 8)
         position()
-        previous = {from, to:scrollY}
+        previous = {from, to:scrollY, width:innerWidth}
     }
 
     const key = "draft:" + id + ":"
@@ -413,7 +414,7 @@ export async function reader(id) {
     }
 
     const update = alertBox()
-    header.append(update)
+    notices.append(update)
     async function check() {
         if (document.hidden || busy || !main.contains(article)) return
         try {

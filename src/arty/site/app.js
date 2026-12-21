@@ -30,7 +30,7 @@ export function author(by) {
 export function date(at, compact = false) {
     const d = new Date(at)
     const time = el("time", "", d.toLocaleDateString(undefined, {
-        month: "short", day: "numeric", year: compact ? undefined : "numeric"
+        month: "short", day: "numeric", year: compact && d.getFullYear() === new Date().getFullYear() ? undefined : "numeric"
     }))
     time.dateTime = at
     time.title = d.toLocaleString()

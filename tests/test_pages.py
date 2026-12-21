@@ -392,7 +392,13 @@ def test_discussion(visitor: Page, agent: Api, width: int, dark: bool) -> None:
     revised = text.replace("along the water", "along the water, three on each bank")
     assert agent.publish("river", revised, 1, TITLE)[0] == 200
     page.evaluate("window.dispatchEvent(new Event('focus'))")
-    page.get_by_text("Document updated", exact=False).tap()
+    refresh = page.get_by_text("Document updated", exact=False)
+    assert refresh.evaluate("""e => {
+        const button = e.getBoundingClientRect()
+        const panel = document.querySelector("aside").getBoundingClientRect()
+        return button.right <= panel.left || button.bottom <= panel.top
+    }""")
+    refresh.tap()
     expect(page.locator("article")).to_contain_text("three on each bank")
     expect(page.locator("aside")).to_contain_text(answer)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -514,3 +520,26 @@ def test_switch_at_passage(page: Page, width: int) -> None:
     page.keyboard.press("m")
     paragraph.tap()
     expect(field).to_have_value("mclrdt?")
+
+
+def test_rotate_in_source(page: Page) -> None:
+    page.goto("/d/river")
+    paragraph = page.locator('[data-line="60"]')
+    paragraph.evaluate("e => e.scrollIntoView()")
+    page.keyboard.press("m")
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.keyboard.press("m")
+    expect(paragraph).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_delete_error_at_passage(page: Page, server: Server, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/d/river")
+    page.locator('[data-line="80"]').evaluate("e => e.scrollIntoView()")
+    server.fail = "docs/river"
+    if width == 390:
+        page.get_by_label("Document menu").tap()
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_label("Delete document").tap()
+    expect(page.get_by_text("Try again shortly.").first).to_be_in_viewport(ratio=1)
