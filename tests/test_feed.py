@@ -209,6 +209,15 @@ def test_a_cursor_that_no_longer_holds(agent: Api, owner: Api) -> None:
             assert (status, body["error"]["code"]) == (410, "gone")
 
 
+def test_the_cursor_follows_the_events_themselves(client: Client, agent: Api, owner: Api) -> None:
+    agent.publish("a")
+    client.rows("DELETE FROM sqlite_sequence")
+    assert [event["seq"] for event in everything(owner)] == [1]
+    after = poll(owner)["next"]
+    agent.publish("b")
+    assert [event["seq"] for event in everything(owner, after)] == [2]
+
+
 def test_simultaneous_writes(client: Client, agent: Api, cookie: str, owner: Api) -> None:
     agent.publish("a", QUOTE)
     writers = [

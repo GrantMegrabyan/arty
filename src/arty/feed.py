@@ -22,8 +22,7 @@ def read(
     with db:
         db.execute("BEGIN")
         epoch, last = db.execute(
-            "SELECT epoch, coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0)"
-            " FROM meta"
+            "SELECT epoch, coalesce((SELECT max(seq) FROM events), 0) FROM meta"
         ).fetchone()
         seen = 0
         if after == "now":

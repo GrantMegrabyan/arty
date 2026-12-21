@@ -158,6 +158,12 @@ def copy_through(
 def backup(path: Path, target: Path) -> None:
     if target.exists() and path.exists() and target.samefile(path):
         raise BadDatabaseError(f"{target} is the database itself. Name another file.")
+    for file in with_journals(target)[1:]:
+        if file.exists():
+            raise BadDatabaseError(
+                f"{file} belongs to an earlier {target.name}, and would damage the new one."
+                " Name another file."
+            )
     copy_checked(path, target, lambda copied: check(copied, path))
 
 

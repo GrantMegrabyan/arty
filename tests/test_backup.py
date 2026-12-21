@@ -277,13 +277,7 @@ def test_restore_when_the_database_is_lost(
         assert not journal.exists()
 
 
-@pytest.mark.parametrize("lost", [False, True])
-def test_restore_after_a_write_was_cut_off(
-    client: Client, run: Run, saved: Path, agent: Api, lost: bool
-) -> None:
-    agent.publish("a", "Text " * 10_000)
-    run("backup", saved)
-    agent.publish("b")
+def cut_off_a_write(path: Path) -> None:
     code = (
         "import os, sqlite3, sys\n"
         "db = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
@@ -293,7 +287,30 @@ def test_restore_after_a_write_was_cut_off(
         "db.execute('DELETE FROM events')\n"
         "os._exit(0)\n"
     )
-    subprocess.run([sys.executable, "-c", code, str(client.path)], check=True)
+    subprocess.run([sys.executable, "-c", code, str(path)], check=True)
+
+
+def test_a_backup_is_not_put_beside_an_old_journal(
+    client: Client, run: Run, saved: Path, agent: Api
+) -> None:
+    agent.publish("a", "Text " * 10_000)
+    run("backup", saved)
+    cut_off_a_write(saved)
+    before = {file.name: file.read_bytes() for file in saved.parent.iterdir()}
+    assert set(before) == {"saved.db", "saved.db-journal"}
+    with pytest.raises(SystemExit, match="saved.db-journal belongs to an earlier"):
+        run("backup", saved)
+    assert {file.name: file.read_bytes() for file in saved.parent.iterdir()} == before
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_restore_after_a_write_was_cut_off(
+    client: Client, run: Run, saved: Path, agent: Api, lost: bool
+) -> None:
+    agent.publish("a", "Text " * 10_000)
+    run("backup", saved)
+    agent.publish("b")
+    cut_off_a_write(client.path)
     assert client.path.with_name("arty.db-journal").exists()
     kept = client.path.with_name("arty.db.before-restore-1")
     if lost:
