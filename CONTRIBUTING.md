@@ -88,7 +88,7 @@ request's body. A body may have 64 KiB unless the route says more.
 
 ## A release
 
-1. Put the new version in `pyproject.toml`, `compose.yml` and the install command in `README.md`, run
+1. Put the new version in `pyproject.toml`, `compose.yml` and both install URLs in `README.md`, run
    `uv lock`, and give it a section in `CHANGELOG.md`. The tests check that they agree.
 2. Once that is on `main` and CI has passed, push a tag such as `v0.1.0`.
 

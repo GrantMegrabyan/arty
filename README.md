@@ -65,9 +65,6 @@ arty owner
 BASE_URL=http://localhost:8080 arty serve
 ```
 
-Leave out `@v0.1.0` if that version is not among the
-[releases](https://github.com/GrantMegrabyan/arty/releases) yet.
-
 To keep it running with systemd, stop it with Ctrl+C and use the sample unit
 [docs/arty.service](docs/arty.service), which has the same `DATA_DIR`. Change its `BASE_URL` if yours
 is another.
@@ -75,7 +72,7 @@ is another.
 ```sh
 mkdir -p ~/.config/systemd/user
 curl -fL -o ~/.config/systemd/user/arty.service \
-  https://raw.githubusercontent.com/GrantMegrabyan/arty/main/docs/arty.service
+  https://raw.githubusercontent.com/GrantMegrabyan/arty/v0.1.0/docs/arty.service
 systemctl --user enable --now arty
 sudo loginctl enable-linger "$USER"
 ```

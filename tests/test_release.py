@@ -24,6 +24,7 @@ def read(name: str) -> str:
 def test_every_file_names_the_same_version() -> None:
     assert f"image: ghcr.io/grantmegrabyan/arty:{VERSION}\n" in read("compose.yml")
     assert f"git+https://github.com/GrantMegrabyan/arty@v{VERSION}\n" in read("README.md")
+    assert f"/arty/v{VERSION}/docs/arty.service" in read("README.md")
     [first, *_] = re.findall(r"^## (\S+)$", read("CHANGELOG.md"), re.MULTILINE)
     assert first in ("Unreleased", VERSION)
 
