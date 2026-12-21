@@ -199,3 +199,7 @@ aside { position: fixed; z-index: 4; background: var(--paper); padding: 0 12px;
 .pending small { display: block; margin: 0; color: var(--accent) }
 .composer .submit { display: grid; gap: 3px; text-align: center }
 .submit span { color: var(--muted); font-size: .76rem }
+header .revision {
+    display: block; width: 100%; padding: 0 4px; white-space: normal;
+    background: var(--warm); color: var(--rust); font-size: .83rem; line-height: 1.15;
+}

@@ -671,7 +671,7 @@ def test_restart_and_sign_out(page: Page, client: Client, agent: Api, width: int
         thread = Thread(target=http.serve_forever, args=(0.02,))
         thread.start()
         try:
-            page.goto(base + "/d/river")
+            page.goto(base + "/d/river#part")
             page.locator('[data-line="1"]').click()
             page.locator("textarea").fill("Still here")
         finally:
@@ -699,6 +699,8 @@ def test_restart_and_sign_out(page: Page, client: Client, agent: Api, width: int
             }""")
                 == 0
             )
+            page.get_by_text("Sign in again").click()
+            expect(page.locator("[autocomplete=current-password]")).to_be_visible()
         finally:
             restarted.shutdown()
             thread.join()
@@ -728,3 +730,65 @@ def test_resume_long_discussion(page: Page, server: Server, width: int) -> None:
     expect(discussion.locator("section").last).to_contain_text("Final recording")
     assert discussion.evaluate("e => e.scrollTop") == 320
     assert page.evaluate("getSelection().toString()") == "Recording number 4"
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_resume_after_second_publication(page: Page, server: Server, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/d/river")
+    page.locator('[data-line="40"]').click()
+    page.locator("textarea").fill("On recording 40")
+    assert server.agent.publish("river", RIVER + "Notes", 2, TITLE)[0] == 200
+    page.goto("/d/river")
+    resume = page.get_by_text("Resume draft from v2")
+    expect(resume).to_be_visible()
+    y = page.locator("article").evaluate("e => e.getBoundingClientRect().top")
+    assert server.agent.publish("river", "Earlier\n\n" * 4 + RIVER, 3, TITLE)[0] == 200
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_text("Document updated", exact=False)).to_be_visible()
+    assert page.locator("article").evaluate("e => e.getBoundingClientRect().top") == y
+    resume.tap()
+    page.locator("textarea").press("Meta+Enter")
+    expect(page.locator("aside section")).to_contain_text("On recording 40")
+    expect(page.locator("aside blockquote")).to_contain_text("Recording 40")
+    expect(page.locator("article .selected")).to_have_count(0)
+    expect(page.locator('[data-at="48"]')).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_second_thread_keeps_place(page: Page, server: Server, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/d/river")
+    page.locator('[data-at="1"]').click()
+    page.locator("textarea").fill("Partway through")
+    positions = """() => ["aside section", "textarea"].map(
+        s => document.querySelector(s).getBoundingClientRect().top)"""
+    before = page.evaluate(positions)
+    data = dict(version=2, line=1, body="Follow-up", request_id="second")
+    assert server.agent("POST", "/docs/river/threads", data)[0] == 201
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_text("Thread 2")).to_be_visible()
+    assert page.evaluate(positions) == before
+    expect(page.locator("textarea")).to_be_focused()
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_live_list_focus(
+    page: Page, server: Server, owner: Api, width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    monkeypatch.setattr("arty.docs.moment", lambda: "2099-01-01T00:00:00Z")
+    assert server.agent.publish("birds", title="Birds")[0] == 201
+    assert server.agent.publish("wind", title="Wind")[0] == 201
+    page.goto("/")
+    river = page.locator('a[href="/d/river"]')
+    river.focus()
+    expect(page.locator(".row").first).to_contain_text("Wind")
+    assert owner("DELETE", "/docs/wind")[0] == 204
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".row").first).to_contain_text("Birds")
+    expect(river).to_be_focused()
+    assert server.agent.publish("river", RIVER, 2, "New title")[0] == 200
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".row").first).to_contain_text("New title")
+    expect(river).to_be_focused()

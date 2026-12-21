@@ -29,7 +29,7 @@ def start(
     body: str,
     request_id: str,
     author: Caller,
-) -> dict[str, Any]:
+) -> tuple[int, dict[str, Any]]:
     while True:
         latest, written, newest = find_texts(db, doc_id, version)
         block = now = None
@@ -52,7 +52,7 @@ def start(
             if earlier:
                 if earlier[1] or place != find_place(db, earlier[0]):
                     raise used_before()
-                return load(db, "id = ?", earlier[0])[0]
+                return latest, load(db, "id = ?", earlier[0])[0]
             thread_id = secrets.token_hex(8)
             db.execute(
                 "INSERT INTO threads (id, doc_id, version, line, person_id, agent_id, created_at)"
@@ -69,7 +69,7 @@ def start(
                     ),
                 )
             add_comment(db, doc_id, thread_id, body, request_id, author)
-            return load(db, "id = ?", thread_id)[0]
+            return latest, load(db, "id = ?", thread_id)[0]
 
 
 def reply(

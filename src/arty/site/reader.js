@@ -1,5 +1,5 @@
 import {icon, tools} from "./tools.js"
-import {main, params, el, link, button, author, date, api, alertBox, run, watch} from "./app.js"
+import {main, params, el, link, button, author, date, api, alertBox, run, watch, reconcile} from "./app.js"
 
 // Only the renderer's HTML fields pass through here. Parse in an inert template,
 // then copy the Markdown vocabulary without styles, handlers, IDs or form controls.
@@ -48,17 +48,6 @@ function markdown(html, blocks = false) {
     copy(content, template.content)
     for (const box of content.querySelectorAll(".scroll, pre")) box.tabIndex = 0
     return content
-}
-
-// Keep controls in place when their neighbours change.
-function reconcile(parent, children) {
-    const keep = new Set(children)
-    for (const node of [...parent.children]) {
-        if (!keep.has(node)) node.remove()
-    }
-    children.forEach((node, i) => {
-        if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null)
-    })
 }
 
 export async function reader(id) {
@@ -245,8 +234,10 @@ export async function reader(id) {
             const threads = visible.filter(t => !blocks.has(lineOf(t)) &&
                 (t.written_on.line !== null) === removed)
             if (!threads.length) continue
-            const heading = rows.get(removed) || el("h2", "", removed ?
-                "On text no longer here" : "On this document")
+            const heading = rows.get(removed) || el("h2")
+            const label = removed ? (threads.some(t => t.now.state === "earlier") ?
+                "On other versions" : "On text no longer here") : "On this document"
+            if (heading.textContent !== label) heading.textContent = label
             heading.key = removed
             footer.push(heading)
             for (const t of threads) {
@@ -343,9 +334,10 @@ export async function reader(id) {
                 if (busy) return
                 open(line, null, null, true)
             }), dismiss)
-            if (!old && ["changed", "removed"].includes(t.now.state)) {
+            if (!old && ["changed", "removed", "earlier"].includes(t.now.state)) {
                 body.append(el("p", "notice", t.now.state === "changed" ?
-                    "The text has changed since " : "Text removed since ", original(t)),
+                    "The text has changed since " : t.now.state === "earlier" ?
+                    "Written on " : "Text removed since ", original(t)),
                     el("blockquote", "", t.written_on.quote))
             }
         } else if (selected) body.append(el("blockquote", "", selected.innerText))
@@ -354,7 +346,8 @@ export async function reader(id) {
         let shown = 0
         updateSheet = () => {
             const related = visible.filter(other => lineOf(other) === line && line !== null)
-            const show = related.length > 1 || related.length && !related.includes(t)
+            if (t && line !== null && !related.includes(t)) related.push(t)
+            const show = related.length > 0
             reconcile(tabs, show ? related.map((other, i) => {
                 if (!buttons.has(other)) buttons.set(other, button("", () => {
                     openThread(other)
@@ -424,7 +417,10 @@ export async function reader(id) {
                 const result = await action()
                 if (t) Object.assign(t, result, {now:t.now})
                 else {
-                    if (!saved) result.now = {line, state:"same"}
+                    if (result.latest !== doc.version) {
+                        result.now = saved && result.written_on.line !== null ?
+                            {line:null, state:"earlier"} : {line, state:"same"}
+                    }
                     const found = doc.threads.find(other => other.id === result.id)
                     if (found) Object.assign(found, result)
                     else doc.threads.push(result)
@@ -498,20 +494,19 @@ export async function reader(id) {
     }
 
     const update = alertBox()
-    const revision = alertBox()
-    notices.append(update, revision)
+    notices.append(update)
     watch(update, async () => {
         if (busy) return false
         const started = generation
         const fresh = await api(path + "?html=comments" + (old ? "&version=" + doc.version : ""))
         // A slow read must never roll back a local write.
         if (started !== generation) return false
-        if (fresh.latest > doc.latest && !revision.childElementCount) {
-            revision.append(button("Document updated · Read latest", () => {
+        if (fresh.latest > doc.latest && !title.childElementCount) {
+            title.replaceChildren(button("Document updated · Read latest", () => {
                 if (busy) return
                 if (params.has("version")) location.assign(address())
                 else location.reload()
-            }))
+            }, "revision"))
         }
         const known = new Map(doc.threads.map(t => [t.id, t]))
         for (const thread of fresh.threads) {

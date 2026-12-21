@@ -248,8 +248,11 @@ def start_thread(call: Call) -> Answer:
     body, request_id = call.comment()
     version = call.whole_number("version")
     line = None if call.body.get("line") is None else call.whole_number("line")
-    thread = threads.start(call.db, call.path["id"], version, line, body, request_id, call.caller)
+    latest, thread = threads.start(
+        call.db, call.path["id"], version, line, body, request_id, call.caller
+    )
     if call.query.get("html") == "1":
+        thread["latest"] = latest
         render_comments([thread])
     return Answer(HTTPStatus.CREATED, thread)
 

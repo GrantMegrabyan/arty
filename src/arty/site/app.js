@@ -53,7 +53,7 @@ export async function api(path, method = "GET", data = {}) {
             ended = true
             const notice = alertBox()
             notice.classList.add("offline")
-            notice.append("Sign-in ended. Updates stopped. ", link("Sign in again", location.href))
+            notice.append("Sign-in ended. Updates stopped. ", button("Sign in again", () => location.reload()))
             main.append(notice)
         } else signIn()
         throw Error("Please sign in.")
@@ -109,6 +109,19 @@ function signIn() {
             await api("session", "POST", {password})
             location.reload()
         }, true)))
+}
+
+// Keep controls in place when their neighbours change.
+export function reconcile(parent, children) {
+    const keep = new Set(children)
+    for (const node of [...parent.children]) {
+        if (!keep.has(node)) node.remove()
+    }
+    const focused = document.activeElement
+    children.forEach((node, i) => {
+        if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null)
+    })
+    if (keep.has(focused) && focused !== document.activeElement) focused.focus({preventScroll:true})
 }
 
 // Read the cursor before loading the page so a write during load is never missed.
@@ -182,12 +195,11 @@ function library() {
                 if (!before) break
             }
             const existing = new Map([...rows.children].map(row => [row.id, row]))
-            let index = 0
+            const ordered = []
             for (const d of docs) {
                 const key = "doc-" + d.id
                 const row = existing.get(key) || link("", "/d/" + encodeURIComponent(d.id), "row")
                 row.id = key
-                existing.delete(key)
                 const {open, waiting_for_you:waiting, ...info} = d
                 if (row.info !== JSON.stringify(info)) {
                     row.info = JSON.stringify(info)
@@ -201,10 +213,9 @@ function library() {
                     counts.replaceChildren(open + " open")
                     if (waiting) counts.prepend(el("b", "waiting", waiting + " waiting"))
                 }
-                const at = rows.children[index++]
-                if (at !== row) rows.insertBefore(row, at || null)
+                ordered.push(row)
             }
-            for (const row of existing.values()) row.remove()
+            reconcile(rows, ordered)
             pages = count
             empty.hidden = !!docs.length
             more.hidden = !before

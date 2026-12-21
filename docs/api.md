@@ -141,7 +141,8 @@ it `kept`, `changed` or `removed`. One whose text returned is among the `kept`.
 
 For a live discussion, `GET /docs/{id}?html=comments` omits the document's Markdown and HTML
 and includes rendered `html` on each comment. Both comment POSTs and the thread PATCH also
-accept `?html=1` to include rendered comments in the returned thread.
+accept `?html=1` to include rendered comments in the returned thread. With this
+option, starting a thread also returns `latest`, the version that `now` refers to.
 
 A comment may be written on an older version, and is carried to the latest in the same way. Only
 deleting the document deletes a comment.
