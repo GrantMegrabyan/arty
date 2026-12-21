@@ -32,6 +32,28 @@ MIGRATIONS: Sequence[Migration] = (
         " created_at TEXT NOT NULL, PRIMARY KEY (doc_id, n),"
         " CHECK ((person_id IS NULL) <> (agent_id IS NULL)))",
     ),
+    (
+        "ALTER TABLE versions ADD COLUMN edits TEXT",
+        "CREATE TABLE threads (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,"
+        " doc_id TEXT NOT NULL REFERENCES docs (id),"
+        " person_id INTEGER REFERENCES people (id), agent_id INTEGER REFERENCES agents (id),"
+        " created_at TEXT NOT NULL, resolved_at TEXT,"
+        " version INTEGER NOT NULL, line INTEGER, quote TEXT, quote_key TEXT,"
+        " now_line INTEGER, now_text TEXT, now_key TEXT, now_copy INTEGER NOT NULL DEFAULT 0,"
+        " FOREIGN KEY (doc_id, version) REFERENCES versions (doc_id, n),"
+        " CHECK ((person_id IS NULL) <> (agent_id IS NULL)),"
+        " CHECK ((line IS NULL) = (quote IS NULL) AND (line IS NULL) = (now_text IS NULL)"
+        " AND (line IS NULL) = (quote_key IS NULL) AND (line IS NULL) = (now_key IS NULL)"
+        " AND (now_line IS NULL OR line IS NOT NULL)))",
+        "CREATE INDEX threads_by_doc ON threads (doc_id, version)",
+        "CREATE TABLE comments (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,"
+        " thread_id TEXT NOT NULL REFERENCES threads (id),"
+        " person_id INTEGER REFERENCES people (id), agent_id INTEGER REFERENCES agents (id),"
+        " body TEXT NOT NULL, created_at TEXT NOT NULL, request_id TEXT NOT NULL,"
+        " UNIQUE (person_id, request_id), UNIQUE (agent_id, request_id),"
+        " CHECK ((person_id IS NULL) <> (agent_id IS NULL)))",
+        "CREATE INDEX comments_by_thread ON comments (thread_id)",
+    ),
 )
 
 

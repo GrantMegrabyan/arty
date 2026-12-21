@@ -5,36 +5,12 @@ import threading
 from typing import Any
 
 import pytest
-from conftest import Client
+from conftest import AGENT, PERSON, Api, Client
 
 from arty import access, docs
 from arty.app import MAX_BODY, MAX_DOCUMENT_BODY
 
-PERSON = {"kind": "person", "name": "Sam"}
-AGENT = {"kind": "agent", "name": "builder"}
-
-
-class Api:
-    def __init__(self, client: Client, **credential: str) -> None:
-        self.client, self.credential = client, credential
-
-    def __call__(self, method: str, path: str, body: object = None) -> tuple[int, Any]:
-        return self.client.request(method, path, body, **self.credential)[:2]
-
-    def publish(
-        self, doc: str, markdown: object = "Text", base: object = 0, title: object = "Title"
-    ) -> tuple[int, Any]:
-        return self("PUT", f"/docs/{doc}", {"title": title, "markdown": markdown, "base": base})
-
-
-@pytest.fixture
-def agent(client: Client, token: str) -> Api:
-    return Api(client, authorization=f"Bearer {token}")
-
-
-@pytest.fixture
-def owner(client: Client, cookie: str) -> Api:
-    return Api(client, cookie=cookie)
+NOTHING_MOVED: dict[str, list[str]] = {"kept": [], "changed": [], "removed": []}
 
 
 @pytest.fixture
@@ -51,10 +27,11 @@ def ids(answer: tuple[int, Any]) -> list[str]:
 
 def test_publishing_and_updating(agent: Api, owner: Api, clock: list[str]) -> None:
     url = "https://docs.example.com/d/cache-design"
+    published = {"id": "cache-design", "url": url, "threads": NOTHING_MOVED}
     made = agent.publish("cache-design", "# One", 0, "First")
-    assert made == (201, {"id": "cache-design", "version": 1, "url": url})
+    assert made == (201, {**published, "version": 1})
     updated = owner.publish("cache-design", "# Two", 1, "Second")
-    assert updated == (200, {"id": "cache-design", "version": 2, "url": url})
+    assert updated == (200, {**published, "version": 2})
 
     latest = {
         "id": "cache-design",
@@ -65,6 +42,7 @@ def test_publishing_and_updating(agent: Api, owner: Api, clock: list[str]) -> No
         "by": PERSON,
         "at": "2026-01-31T14:30:01Z",
         "markdown": "# Two",
+        "threads": [],
     }
     first = {
         **latest,
@@ -102,6 +80,8 @@ def test_publishing_and_updating(agent: Api, owner: Api, clock: list[str]) -> No
                         "updated_at": "2026-01-31T14:30:01Z",
                         "by": PERSON,
                         "url": url,
+                        "open": 0,
+                        "waiting_for_you": 0,
                     }
                 ],
                 "next": None,
@@ -163,7 +143,7 @@ def test_the_database_refuses_an_author_who_is_both_or_neither(
     client: Client, doc: str, authors: str
 ) -> None:
     with pytest.raises(sqlite3.IntegrityError):
-        client.rows(f"INSERT INTO versions VALUES ('1', 2, 'T', 'M', {authors}, 'now')")
+        client.rows(f"INSERT INTO versions VALUES ('1', 2, 'T', 'M', {authors}, 'now', NULL)")
 
 
 @pytest.mark.parametrize("doc_id", ["a", "0", "a-", "0-9-z", "a" * 80])

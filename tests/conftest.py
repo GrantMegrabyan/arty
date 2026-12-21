@@ -11,6 +11,8 @@ from arty.app import create_app
 
 BASE_URL = "https://docs.example.com"
 PASSWORD = "an example password"
+PERSON = {"kind": "person", "name": "Sam"}
+AGENT = {"kind": "agent", "name": "builder"}
 
 
 class Client:
@@ -68,8 +70,24 @@ class Client:
     def everything(self) -> list[list[tuple[Any, ...]]]:
         return [
             self.rows(f"SELECT * FROM {table}")
-            for table in ("people", "sessions", "agents", "tokens", "docs", "versions")
+            for table in (
+                *("people", "sessions", "agents", "tokens"),
+                *("docs", "versions", "threads", "comments"),
+            )
         ]
+
+
+class Api:
+    def __init__(self, client: Client, **credential: str) -> None:
+        self.client, self.credential = client, credential
+
+    def __call__(self, method: str, path: str, body: object = None) -> tuple[int, Any]:
+        return self.client.request(method, path, body, **self.credential)[:2]
+
+    def publish(
+        self, doc: str, markdown: object = "Text", base: object = 0, title: object = "Title"
+    ) -> tuple[int, Any]:
+        return self("PUT", f"/docs/{doc}", {"title": title, "markdown": markdown, "base": base})
 
 
 @pytest.fixture
@@ -96,7 +114,25 @@ def token(client: Client, cookie: str) -> str:
 def doc(client: Client, token: str) -> str:
     body = {"title": "Old", "markdown": "Old", "base": 0}
     assert client.request("PUT", "/docs/1", body, authorization=f"Bearer {token}")[0] == 201
+    client.rows(
+        "INSERT INTO threads (id, doc_id, agent_id, created_at, version)"
+        " VALUES ('1', '1', 1, '2026-01-31T14:30:00Z', 1)"
+    )
+    client.rows(
+        "INSERT INTO comments (id, thread_id, agent_id, body, created_at, request_id)"
+        " VALUES ('1', '1', 1, 'Old', '2026-01-31T14:30:00Z', '1')"
+    )
     return "1"
+
+
+@pytest.fixture
+def agent(client: Client, token: str) -> Api:
+    return Api(client, authorization=f"Bearer {token}")
+
+
+@pytest.fixture
+def owner(client: Client, cookie: str) -> Api:
+    return Api(client, cookie=cookie)
 
 
 def set_owner(path: Path, password: str, name: str = "Sam") -> None:

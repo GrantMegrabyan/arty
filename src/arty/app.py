@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl
 
-from arty import access, db, docs
+from arty import access, db, docs, threads
 from arty.access import Caller, Refused, Who
-from arty.render import render
+from arty.render import Limits, render
 
 if TYPE_CHECKING:
     from _typeshed.wsgi import StartResponse, WSGIApplication, WSGIEnvironment
@@ -24,6 +24,7 @@ API = "/api/v1"
 MAX_BODY = 64 * 1024
 MAX_JSON_BYTES_PER_BYTE = 6
 MAX_DOCUMENT_BODY = MAX_JSON_BYTES_PER_BYTE * docs.MAX_MARKDOWN + MAX_BODY
+MAX_COMMENT_BODY = MAX_JSON_BYTES_PER_BYTE * threads.MAX_COMMENT + MAX_BODY
 MAX_LIST = 200
 MAX_QUERY = 200
 
@@ -44,6 +45,25 @@ class Call:
         if not isinstance(value, str):
             raise invalid(f"{name} must be a string.")
         return value
+
+    def sized_text(self, name: str, most: int) -> str:
+        value = self.text(name)
+        try:
+            size = len(value.encode())
+        except UnicodeEncodeError:
+            raise invalid(f"{name} has half a surrogate pair, which is not a character.") from None
+        if size > most:
+            raise too_large()
+        return value
+
+    def comment(self) -> tuple[str, str]:
+        request_id = self.sized_text("request_id", MAX_BODY)
+        if not 1 <= len(request_id) <= threads.MAX_REQUEST_ID:
+            raise invalid(f"request_id must be 1 to {threads.MAX_REQUEST_ID} characters.")
+        body = self.sized_text("body", threads.MAX_COMMENT)
+        if not docs.has_text(body):
+            raise invalid("body must have something that can be seen.")
+        return body, request_id
 
     def whole_number(self, name: str) -> int:
         value = self.body.get(name)
@@ -115,12 +135,13 @@ def make_token(call: Call) -> Answer:
 def revoke_token(call: Call) -> Answer:
     token_id = call.path["id"]
     if not re.fullmatch("[0-9]{1,18}", token_id) or not access.revoke_token(call.db, int(token_id)):
-        raise Refused(HTTPStatus.NOT_FOUND, "not_found", "No such token.")
+        raise access.not_found("token")
     return Answer(HTTPStatus.NO_CONTENT)
 
 
 def publish(call: Call) -> Answer:
-    doc_id, title, markdown = call.path["id"], call.text("title"), call.text("markdown")
+    doc_id, title = call.path["id"], call.text("title")
+    markdown = call.sized_text("markdown", docs.MAX_MARKDOWN)
     base = call.whole_number("base")
     if not docs.valid_id(doc_id):
         raise invalid(
@@ -131,15 +152,9 @@ def publish(call: Call) -> Answer:
             f"title must be 1 to {docs.MAX_TITLE} characters, on one line"
             " and with something that can be seen."
         )
-    try:
-        size = len(markdown.encode())
-    except UnicodeEncodeError:
-        raise invalid("markdown has half a surrogate pair, which is not a character.") from None
-    if size > docs.MAX_MARKDOWN:
-        raise too_large()
-    version, new = docs.publish(call.db, doc_id, title, markdown, base, call.caller)
+    version, new, moved = docs.publish(call.db, doc_id, title, markdown, base, call.caller)
     status = HTTPStatus.CREATED if new else HTTPStatus.OK
-    return Answer(status, call.with_url({"id": doc_id, "version": version}))
+    return Answer(status, call.with_url({"id": doc_id, "version": version, "threads": moved}))
 
 
 def list_docs(call: Call) -> Answer:
@@ -179,23 +194,51 @@ def read_doc(call: Call) -> Answer:
         raise bad_request("html must be 1 or 0.")
     doc = docs.read(call.db, call.path["id"], call.query_number("version"))
     if doc is None:
-        raise no_document()
+        raise access.not_found("document")
     if html == "1":
-        doc["html"] = render(str(doc["markdown"]))
+        doc["html"] = render(doc["markdown"])
+        limits = Limits()
+        for thread in doc["threads"]:
+            for comment in thread["comments"]:
+                comment["html"] = render(comment["body"], limits)
     return Answer(HTTPStatus.OK, call.with_url(doc))
 
 
 def list_versions(call: Call) -> Answer:
     versions = docs.list_versions(call.db, call.path["id"])
     if not versions:
-        raise no_document()
+        raise access.not_found("document")
     return Answer(HTTPStatus.OK, {"versions": versions})
 
 
 def delete_doc(call: Call) -> Answer:
     if not docs.delete(call.db, call.path["id"]):
-        raise no_document()
+        raise access.not_found("document")
     return Answer(HTTPStatus.NO_CONTENT)
+
+
+def start_thread(call: Call) -> Answer:
+    body, request_id = call.comment()
+    version = call.whole_number("version")
+    line = None if call.body.get("line") is None else call.whole_number("line")
+    thread = threads.start(call.db, call.path["id"], version, line, body, request_id, call.caller)
+    return Answer(HTTPStatus.CREATED, thread)
+
+
+def read_thread(call: Call) -> Answer:
+    return Answer(HTTPStatus.OK, threads.read(call.db, call.path["id"]))
+
+
+def reply(call: Call) -> Answer:
+    thread = threads.reply(call.db, call.path["id"], *call.comment(), call.caller)
+    return Answer(HTTPStatus.CREATED, thread)
+
+
+def resolve(call: Call) -> Answer:
+    resolved = call.body.get("resolved")
+    if not isinstance(resolved, bool):
+        raise invalid("resolved must be true or false.")
+    return Answer(HTTPStatus.OK, threads.resolve(call.db, call.path["id"], resolved))
 
 
 ROUTES: Sequence[Route] = (
@@ -210,6 +253,10 @@ ROUTES: Sequence[Route] = (
     Route("GET", "/docs/{id}", Who.BOTH, read_doc),
     Route("GET", "/docs/{id}/versions", Who.BOTH, list_versions),
     Route("DELETE", "/docs/{id}", Who.OWNER, delete_doc),
+    Route("POST", "/docs/{id}/threads", Who.BOTH, start_thread, MAX_COMMENT_BODY),
+    Route("GET", "/threads/{id}", Who.BOTH, read_thread),
+    Route("POST", "/threads/{id}/comments", Who.BOTH, reply, MAX_COMMENT_BODY),
+    Route("PATCH", "/threads/{id}", Who.OWNER, resolve),
 )
 
 
@@ -262,7 +309,7 @@ def respond(
             call = Call(connection, caller, cookie, parts, body, query, checker, base_url)
             answer = route.handle(call)
             return Answer(answer.status, answer.body, {**headers, **answer.headers})
-    raise Refused(HTTPStatus.NOT_FOUND, "not_found", "No such page.")
+    raise access.not_found("page")
 
 
 def health(database: Path) -> Answer:
@@ -306,10 +353,6 @@ def invalid(message: str) -> Refused:
 
 def too_large() -> Refused:
     return Refused(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too_large", "This is too large.")
-
-
-def no_document() -> Refused:
-    return Refused(HTTPStatus.NOT_FOUND, "not_found", "No such document.")
 
 
 def error(code: str, message: str, details: dict[str, object] | None = None) -> object:

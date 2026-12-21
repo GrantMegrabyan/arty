@@ -41,6 +41,10 @@ class Caller:
     id: int
     name: str
 
+    @property
+    def author(self) -> tuple[int | None, int | None]:
+        return (self.id, None) if self.kind == "person" else (None, self.id)
+
 
 NOBODY = Caller("nobody", 0, "")
 
@@ -56,6 +60,10 @@ class Refused(Exception):
         super().__init__(message)
         self.status, self.code, self.message = status, code, message
         self.details = details or {}
+
+
+def not_found(what: str) -> Refused:
+    return Refused(HTTPStatus.NOT_FOUND, "not_found", f"No such {what}.")
 
 
 def admit(db: sqlite3.Connection, environ: "WSGIEnvironment", who: Who, base_url: str) -> Caller:
@@ -245,6 +253,10 @@ def scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
 
 def digest(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def by(person: int, name: str) -> dict[str, object]:
+    return {"kind": "person" if person else "agent", "name": name}
 
 
 def moment(ago: timedelta = timedelta(0)) -> str:

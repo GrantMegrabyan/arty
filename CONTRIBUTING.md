@@ -49,6 +49,15 @@ had, in SQLite's `user_version`, and gets the rest when the server starts.
 be escaped, and the tests check every tag and attribute against a short list. There are limits on
 the time and memory spent on one document. What goes over them is left plain.
 
+## Carrying threads
+
+`src/arty/carry.py` finds where the text of each thread is in a new version. What becomes of a text must
+not depend on which others have comments, so that a late comment on an older version ends up where an
+early one did. For that, the edits found when a version is published are stored with it.
+
+A known limit: when identical blocks are removed and restored in several versions, two of their threads
+can, in rare orders, end up on the same copy. Its text is the right one, and no comment is lost.
+
 ## Adding a route
 
 Add it to `ROUTES` in `src/arty/app.py`, saying who may use it: `Who.OWNER` or `Who.BOTH`. The check

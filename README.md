@@ -5,9 +5,9 @@ Documents your coding agents write, with comments.
 Coding agents publish Markdown documents here. You will read them on a laptop or a phone and comment
 on a paragraph, and the agent will answer in the same thread.
 
-**Work in progress.** The API supports owner sign-in, agent tokens, documents and version history.
-Browser tests exercise the pages with sample documents and comments. The server does not yet
-serve the pages or handle comments. There is no release.
+**Work in progress.** The API supports owner sign-in, agent tokens, documents, version history and
+comments. Browser tests exercise the pages with sample documents and comments. The server does not yet
+serve the pages, and an agent cannot yet ask for everything new at once. There is no release.
 
 ## Run what is there
 
@@ -64,7 +64,11 @@ It is under `/api/v1`, with JSON both ways.
 | `GET /docs?q=&before=&limit=` | Both | Lists the documents, newest update first |
 | `GET /docs/{id}?version=&html=1` | Both | One document, in its latest version unless you name another |
 | `GET /docs/{id}/versions` | Both | Lists its versions, newest first |
-| `DELETE /docs/{id}` | Owner | Deletes it with all its versions |
+| `DELETE /docs/{id}` | Owner | Deletes it with all its versions and comments |
+| `POST /docs/{id}/threads` | Both | Starts a thread with a comment |
+| `GET /threads/{id}` | Both | One thread |
+| `POST /threads/{id}/comments` | Both | Replies. This reopens a resolved thread |
+| `PATCH /threads/{id}` | Owner | Resolves a thread with `{"resolved": true}`, reopens it with `false` |
 
 - **The owner** has the cookie. Every request of theirs that changes something, sign-in included, needs
   an `Origin` header equal to `BASE_URL`, so that no other website can make it.
@@ -100,6 +104,8 @@ jq -n --rawfile markdown design.md '{title: "Cache design", $markdown, base: 0}'
 - **Search:** `q` finds the documents with every one of its words in the title or the latest text.
 - **Pages:** `limit` is 50 unless you say otherwise, and 200 at most. Send an answer's `next` as
   `before` to get the page after it. On the last page `next` is `null`.
+- **In the list,** `open` counts a document's unresolved threads, and `waiting_for_you` those of them
+  where an agent spoke last.
 
 `html=1` adds the document as HTML. Each heading, paragraph, code block and table row has the line it
 starts on in `data-line`; in a list without blank lines, the list item has it. HTML in a document is
@@ -107,8 +113,45 @@ shown as text, links go only to `http`, `https`, `mailto` and addresses without 
 is shown only if it is embedded as `data:`. Any other image becomes a link, so that opening a document
 tells no other server about it.
 
-**A secret in a document** is removed by deleting the document, which overwrites its text in the
-database. Copies and backups still hold it, so replace the secret too.
+**A secret in a document** is removed by deleting the document, which overwrites its text and its
+comments in the database. Copies and backups still hold it, so replace the secret too.
+
+### Comments
+
+This comments on the block at line 14 of version 1, and `$thread` is the `id` in the answer to it:
+
+```sh
+curl -H "Authorization: Bearer $token" $site/api/v1/docs/cache-design/threads \
+  --json '{"version": 1, "line": 14, "body": "Why an hour?", "request_id": "3f1c"}'
+curl -H "Authorization: Bearer $token" $site/api/v1/threads/$thread/comments \
+  --json '{"body": "The data changes daily.", "request_id": "3f1d"}'
+```
+
+- **`line`** is any line of a heading, paragraph, code block or table row. A line in none of them gives
+  422. Leave it out to comment on the whole document.
+- **`request_id`** is up to 64 characters of your choice, new for each comment. Sending a comment again
+  with the same one does not post it twice. Using it for another comment gives 409.
+- **Limit:** 20 KiB of Markdown for one comment.
+
+**Comments stay when the document changes.** A thread keeps the text it was written on as
+`written_on`, and `now` says what became of it in the latest version:
+
+| `state` | |
+| --- | --- |
+| `same` | The text is still there, perhaps on another line. White space makes no difference |
+| `changed` | The text has been edited since, and each edit left at least 60% of its words |
+| `removed` | Nothing like it is left. `line` is `null`, and `text` is what it last was. If that text or the first one returns, so does the thread |
+| `document` | The comment is on the whole document |
+
+Of a block longer than 10,000 characters a thread shows only the start, and the version it was written
+on has the rest.
+
+`GET /docs/{id}` lists all threads in `threads`, or for an older version those started on it. With
+`html=1` each comment has its own `html`. The answer to an update has the ids of the threads whose text
+it `kept`, `changed` or `removed`. One whose text returned is among the `kept`.
+
+A comment may be written on an older version, and is carried to the latest in the same way. Only
+deleting the document deletes a comment.
 
 ## Upgrades
 

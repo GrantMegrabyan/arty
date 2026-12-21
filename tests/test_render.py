@@ -5,7 +5,7 @@ from html.parser import HTMLParser
 import pytest
 
 from arty import render as renderer
-from arty.render import render
+from arty.render import blocks, render
 
 ALLOWED = {
     "a": {"href", "title", "rel"},
@@ -297,3 +297,65 @@ def test_sparse_tables_do_not_grow_without_end(monkeypatch: pytest.MonkeyPatch) 
 @pytest.mark.parametrize("mark", [">", "- ", "* ", "[", "*a", "1. "])
 def test_deep_nesting(mark: str) -> None:
     checked(mark * 5000 + "a")
+
+
+def test_blocks_are_those_on_the_page() -> None:
+    for ending in ("\n", "\r\n", "\r"):
+        markdown = DOCUMENT.replace("\n", ending)
+        found = blocks(markdown)
+        lines = [attrs["data-line"] for _, attrs in checked(markdown).tags if "data-line" in attrs]
+        assert [str(block.line) for block in found] == lines
+        assert [(block.line, block.end, block.text) for block in found] == [
+            (2, 2, "Heading"),
+            (4, 5, "A paragraph\non two lines."),
+            (7, 7, "tight"),
+            (8, 8, "heading in an item"),
+            (9, 9, "and text after it"),
+            (10, 10, "nested"),
+            (11, 13, "code in an item"),
+            (14, 14, "after the code"),
+            (16, 16, "loose"),
+            (18, 18, "second paragraph"),
+            (20, 20, "quote"),
+            (21, 21, "deeper"),
+            (23, 23, "a\tb"),
+            (25, 25, "1\t2"),
+            (27, 29, "x = 1"),
+            (31, 31, "indented"),
+            (33, 34, "Setext"),
+            (36, 36, "last"),
+        ]
+
+
+def test_blocks_without_text() -> None:
+    assert [block.text for block in blocks("#\n\n```\n```\n\n| |\n| - |\n\n```")] == [""] * 4
+
+
+def test_a_document_past_the_limit_is_one_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(renderer, "MAX_BLOCK_TOKENS", 5)
+    markdown = "a\r\n\nb\rc"
+    assert blocks(markdown) == [renderer.Block(1, 4, markdown)]
+    assert render(markdown).startswith('<pre data-line="1">')
+
+
+def test_texts_can_share_their_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(renderer, "MAX_BLOCK_TOKENS", 10)
+    monkeypatch.setattr(renderer, "MAX_ADDRESSES", 100)
+    limits = renderer.Limits()
+    link = "[a](https://example.com/" + "x" * 40 + ")"
+    shown = [render(link, limits) for _ in range(4)]
+    assert ["href" in html for html in shown] == [True, False, False, False]
+    assert ["<pre" in html for html in shown] == [False, False, False, True]
+    assert "href" in render(link)
+
+
+def test_time_is_shared_too() -> None:
+    limits = renderer.Limits()
+    for budget in (limits.inline, limits.colour):
+        with budget:
+            budget.check()
+        assert 0 < budget.left < 10
+        budget.left = -1
+    assert checked("*a*").all("em")
+    assert "<em>" not in render("*a*", limits)
+    assert "<span" not in render("```python\nx = 1\n```", limits)

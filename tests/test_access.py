@@ -39,6 +39,7 @@ def label(route: Route) -> str:
 
 def send(client: Client, route: Route, **given: Any) -> tuple[int, Any, dict[str, str]]:
     body = {"password": PASSWORD, "agent": "builder", "title": "New", "markdown": "New", "base": 1}
+    body |= {"version": 1, "line": 1, "body": "New", "request_id": "new", "resolved": True}
     return client.request(route.method, route.path.replace("{id}", "1"), body, **given)
 
 
@@ -55,6 +56,10 @@ def test_who_may_do_what() -> None:
         "GET /docs/{id}": "BOTH",
         "GET /docs/{id}/versions": "BOTH",
         "DELETE /docs/{id}": "OWNER",
+        "POST /docs/{id}/threads": "BOTH",
+        "GET /threads/{id}": "BOTH",
+        "POST /threads/{id}/comments": "BOTH",
+        "PATCH /threads/{id}": "OWNER",
     }
 
 

@@ -3,7 +3,9 @@ import threading
 import time
 from collections.abc import Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from html import escape
+from typing import Self
 
 from markdown_it import MarkdownIt
 from markdown_it.renderer import RendererHTML
@@ -50,7 +52,14 @@ class TooSlow(Exception):
 
 class Budget:
     def __init__(self, seconds: float) -> None:
-        self.end = time.thread_time() + seconds
+        self.left = seconds
+
+    def __enter__(self) -> Self:
+        self.end = time.thread_time() + self.left
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.left = self.end - time.thread_time()
 
     def check(self) -> None:
         if time.thread_time() > self.end:
@@ -61,11 +70,31 @@ class TooMany(Exception):
     pass
 
 
+class Limits:
+    def __init__(self) -> None:
+        self.inline = Budget(SECONDS_FOR_INLINE)
+        self.colour = Budget(SECONDS_TO_COLOUR)
+        self.addresses = MAX_ADDRESSES
+        self.block_tokens = MAX_BLOCK_TOKENS
+
+
 class BlockTokens(list[Token]):
+    def __init__(self, limits: Limits) -> None:
+        super().__init__()
+        self.limits = limits
+
     def append(self, token: Token) -> None:
-        if len(self) >= MAX_BLOCK_TOKENS:
+        if self.limits.block_tokens <= 0:
             raise TooMany
+        self.limits.block_tokens -= 1
         super().append(token)
+
+
+@dataclass(frozen=True)
+class Block:
+    line: int
+    end: int
+    text: str
 
 
 class Html(RendererHTML):
@@ -96,23 +125,21 @@ class Parser(MarkdownIt):
         return scheme is None or scheme[1].lower() in SCHEMES or bool(IMAGE.fullmatch(url))
 
 
-def render(markdown: str) -> str:
+def render(markdown: str, limits: Limits | None = None) -> str:
     with RENDERING:
         try:
-            return render_blocks(markdown)
+            return render_blocks(markdown, limits or Limits())
         except TooMany:
             return f'<pre data-line="1"><code>{escape(markdown)}</code></pre>\n'
 
 
-def render_blocks(markdown: str) -> str:
-    parser = Parser("js-default", renderer_cls=Html)
-    parser.core.ruler.before("block", "limit", limit_blocks)
-    parser.core.ruler.at("inline", parse_inline)
+def render_blocks(markdown: str, limits: Limits) -> str:
+    parser = new_parser(limits)
     env: EnvType = {}
     tokens = parser.parse(markdown, env)
     name_blocks(tokens)
-    tidy_links(tokens)
-    colour_code(tokens)
+    tidy_links(tokens, limits)
+    colour_code(tokens, limits.colour)
     for token in tokens:
         align = str(token.attrs.pop("style", "")).removeprefix("text-align:")
         if align:
@@ -120,28 +147,65 @@ def render_blocks(markdown: str) -> str:
     return str(parser.renderer.render(tokens, parser.options, env))
 
 
-def limit_blocks(state: StateCore) -> None:
-    state.tokens = BlockTokens()
+def blocks(markdown: str) -> list[Block]:
+    parser = new_parser(Limits())
+    parser.core.ruler.enableOnly(["normalize", "limit", "block"])
+    with RENDERING:
+        try:
+            tokens = parser.parse(markdown)
+        except TooMany:
+            return [Block(1, len(re.split("\r\n|\r|\n", markdown)), markdown)]
+    return [
+        Block(token.map[0] + 1, token.map[1], block_text(tokens, i))
+        for i, token in enumerate(tokens)
+        if token.type in BLOCKS and token.map is not None
+    ]
 
 
-def parse_inline(state: StateCore) -> None:
-    budget = Budget(SECONDS_FOR_INLINE)
+def block_text(tokens: Sequence[Token], start: int) -> str:
+    kind = tokens[start].type
+    if kind in ("fence", "code_block"):
+        return tokens[start].content.strip("\n")
+    if kind != "tr_open":
+        return tokens[start + 1].content
+    cells = []
+    while tokens[start].type != "tr_close":
+        if tokens[start].type == "inline":
+            cells.append(tokens[start].content)
+        start += 1
+    return "\t".join(cells)
 
+
+def new_parser(limits: Limits) -> Parser:
+    def limit_blocks(state: StateCore) -> None:
+        state.tokens = BlockTokens(limits)
+
+    def inline(state: StateCore) -> None:
+        parse_inline(state, limits.inline)
+
+    parser = Parser("js-default", renderer_cls=Html)
+    parser.core.ruler.before("block", "limit", limit_blocks)
+    parser.core.ruler.at("inline", inline)
+    return parser
+
+
+def parse_inline(state: StateCore, budget: Budget) -> None:
     def check(state: StateInline, silent: bool) -> bool:
         budget.check()
         return False
 
     state.md.inline.ruler.before("text", "budget", check)
-    for token in state.tokens:
-        if token.type != "inline":
-            continue
-        try:
-            budget.check()
-            children: list[Token] = []
-            state.md.inline.parse(token.content, state.md, state.env, children)
-        except TooSlow:
-            children = [Token("text", "", 0, content=token.content)]
-        token.children = children
+    with budget:
+        for token in state.tokens:
+            if token.type != "inline":
+                continue
+            try:
+                budget.check()
+                children: list[Token] = []
+                state.md.inline.parse(token.content, state.md, state.env, children)
+            except TooSlow:
+                children = [Token("text", "", 0, content=token.content)]
+            token.children = children
 
 
 def name_blocks(tokens: Sequence[Token]) -> None:
@@ -156,14 +220,13 @@ def name_blocks(tokens: Sequence[Token]) -> None:
         named.attrSet("data-line", str(token.map[0] + 1))
 
 
-def tidy_links(tokens: Sequence[Token]) -> None:
-    left = MAX_ADDRESSES
+def tidy_links(tokens: Sequence[Token], limits: Limits) -> None:
     for block in tokens:
         in_link = False
         for token in block.children or ():
             if token.type in ("link_open", "image"):
-                left -= sum(len(str(value)) for value in token.attrs.values())
-                if left < 0:
+                limits.addresses -= sum(len(str(value)) for value in token.attrs.values())
+                if limits.addresses < 0:
                     token.attrs = {}
             if token.type == "link_open":
                 in_link = True
@@ -176,18 +239,18 @@ def tidy_links(tokens: Sequence[Token]) -> None:
                 token.meta["in_link"] = in_link
 
 
-def colour_code(tokens: Sequence[Token]) -> None:
-    budget = Budget(SECONDS_TO_COLOUR)
-    for token in tokens:
-        if token.type not in ("fence", "code_block"):
-            continue
-        language = token.info.strip().partition(" ")[0].lower()
-        language = SHORT_NAMES.get(language, language)
-        code = token.content
-        token.content = escape(code)
-        if language in LANGUAGES and len(code) <= MAX_COLOURED:
-            with suppress(TooSlow):
-                token.content = coloured(code, language, budget)
+def colour_code(tokens: Sequence[Token], budget: Budget) -> None:
+    with budget:
+        for token in tokens:
+            if token.type not in ("fence", "code_block"):
+                continue
+            language = token.info.strip().partition(" ")[0].lower()
+            language = SHORT_NAMES.get(language, language)
+            code = token.content
+            token.content = escape(code)
+            if language in LANGUAGES and len(code) <= MAX_COLOURED:
+                with suppress(TooSlow):
+                    token.content = coloured(code, language, budget)
 
 
 def coloured(code: str, language: str, budget: Budget) -> str:
