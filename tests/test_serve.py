@@ -1,4 +1,5 @@
 import http.client
+import json
 import os
 import re
 import shutil
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from arty import access, db
+from arty import access, db, docs
 
 ARTY = Path(sys.executable).with_name("arty")
 
@@ -121,3 +122,17 @@ def test_waiting_sign_ins_leave_room_for_others(port: int, data: Path) -> None:
         with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=3)) as connection:
             connection.request("GET", "/health")
             assert connection.getresponse().status == 200
+
+
+def test_the_largest_document(port: int, data: Path) -> None:
+    with closing(db.connect(data / "arty.db")) as connection:
+        token = access.make_token(connection, "builder")["token"]
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    markdown = "\x01" * docs.MAX_MARKDOWN
+    body = json.dumps({"title": "Large", "markdown": markdown, "base": 0})
+    with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=30)) as connection:
+        connection.request("PUT", "/api/v1/docs/large", body, headers)
+        response = connection.getresponse()
+        assert (response.status, json.loads(response.read())["version"]) == (201, 1)
+        connection.request("GET", "/api/v1/docs/large?version=1", headers=headers)
+        assert json.loads(connection.getresponse().read())["markdown"] == markdown

@@ -11,6 +11,8 @@ name = "arty"
 version = "0.1.0.dev0"
 source = { editable = "." }
 dependencies = [
+    { name = "markdown-it-py" },
+    { name = "pygments" },
     { name = "waitress" },
 ]
 
@@ -19,16 +21,22 @@ dev = [
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
+    { name = "types-pygments" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "waitress", specifier = ">=3.0.2" }]
+requires-dist = [
+    { name = "markdown-it-py", specifier = ">=4.4.0" },
+    { name = "pygments", specifier = ">=2.21.0" },
+    { name = "waitress", specifier = ">=3.0.2" },
+]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
+    { name = "types-pygments" },
 ]
 
 [[package]]
@@ -218,6 +226,27 @@ wheels = [
 ]
 
 [[package]]
+name = "markdown-it-py"
+version = "4.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "mdurl" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d6/42/7307c420a8571c10f5a10ecc9f5cccbb433093f4ba69e03f32efb09e05e6/markdown_it_py-4.4.0.tar.gz", hash = "sha256:fd3818d620986c906b06e15cd8d2013a55fe58c948ce1fe6f2ebf926145a0503", size = 266697, upload-time = "2026-12-16T14:30:19.294Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/18/9e/fe8e0e95757f448e97099819bdfcd0efeea28b85abb4944c13fa9165fe16/markdown_it_py-4.4.0-py3-none-any.whl", hash = "sha256:54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad", size = 100181, upload-time = "2026-12-16T14:30:17.97Z" },
+]
+
+[[package]]
+name = "mdurl"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729, upload-time = "2022-08-14T12:40:10.846Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
+]
+
+[[package]]
 name = "mypy"
 version = "2.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -355,6 +384,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/68/99/0965ccbdb7243221b33c89b9a7a4fbe58b3097794eeef86bd38afd405b47/ruff-0.17.8-py3-none-win32.whl", hash = "sha256:50575bffb2dca4d030675804713f9530aa96d5051af66311d42e5d791c80fdbe", size = 10031236, upload-time = "2026-12-17T17:07:16.763Z" },
     { url = "https://files.pythonhosted.org/packages/78/5d/dea1523ad4c93242561f12253f1abf8007da8f065670190e1262fc6144a5/ruff-0.17.8-py3-none-win_amd64.whl", hash = "sha256:8113402adfdac5d658656755bc8c56f457d28a9396aa6668c97d14df7f6a46d2", size = 10492674, upload-time = "2026-12-17T17:07:19.532Z" },
     { url = "https://files.pythonhosted.org/packages/e8/96/70da578a24876784bc3f79f4b7a1fa1b62e223d5583df41edd8794b23929/ruff-0.17.8-py3-none-win_arm64.whl", hash = "sha256:905fbc444636ab1625d9344b7a73053224a1012d18341d589cdce69b8f924c04", size = 9975276, upload-time = "2026-12-17T17:07:22.226Z" },
+]
+
+[[package]]
+name = "types-pygments"
+version = "2.21.0.20261216"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/9e/fa/356bc603ed3a8cd08a57fcd82c41460696b3b7c630db98280069e56e4fd6/types_pygments-2.21.0.20261216.tar.gz", hash = "sha256:9c1a09f2f9258cc68d769e8b1f48eb234ec45ff7783d828a5efa68ff492ab4b1", size = 21840, upload-time = "2026-12-16T12:58:02.128Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8c/42/3fc6b407db1e0aa9f01693fce0ce57fda1ad455fb3e9412753c4dccbd2f6/types_pygments-2.21.0.20261216-py3-none-any.whl", hash = "sha256:21d40ed87d8c7931a3e81ffaedb2bffc60d42cb794955e35ad658dbde0050b66", size = 29247, upload-time = "2026-12-16T12:58:01.188Z" },
 ]
 
 [[package]]

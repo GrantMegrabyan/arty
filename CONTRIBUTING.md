@@ -41,9 +41,15 @@ had, in SQLite's `user_version`, and gets the rest when the server starts.
 - Foreign keys are on for every connection, during a migration too. A table that others refer to
   cannot simply be dropped and made again.
 
+## Showing a document
+
+`src/arty/render.py` turns Markdown into HTML. Documents are untrusted, so whatever comes from one must
+be escaped, and the tests check every tag and attribute against a short list. There is a limit on the
+time spent on one document, after which the rest is left plain.
+
 ## Adding a route
 
 Add it to `ROUTES` in `src/arty/app.py`, saying who may use it: `Who.OWNER` or `Who.BOTH`. The check
 of the credential and of the `Origin` header runs before the route's own code, and the tests go
 through the whole list. Take the author of anything written from `call.caller`, never from the
-request's body.
+request's body. A body may have 64 KiB unless the route says more.

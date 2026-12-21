@@ -9,9 +9,11 @@ from datetime import timedelta
 from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import parse_qsl
 
-from arty import access, db
+from arty import access, db, docs
 from arty.access import Caller, Refused, Who
+from arty.render import render
 
 if TYPE_CHECKING:
     from _typeshed.wsgi import StartResponse, WSGIApplication, WSGIEnvironment
@@ -20,6 +22,10 @@ log = logging.getLogger(__name__)
 
 API = "/api/v1"
 MAX_BODY = 64 * 1024
+MAX_JSON_BYTES_PER_BYTE = 6
+MAX_DOCUMENT_BODY = MAX_JSON_BYTES_PER_BYTE * docs.MAX_MARKDOWN + MAX_BODY
+MAX_LIST = 200
+MAX_QUERY = 200
 
 
 @dataclass(frozen=True)
@@ -29,13 +35,32 @@ class Call:
     cookie: str
     path: dict[str, str]
     body: dict[str, object]
+    query: dict[str, str]
     sign_in: access.SignIn
+    base_url: str
 
     def text(self, name: str) -> str:
         value = self.body.get(name)
         if not isinstance(value, str):
             raise invalid(f"{name} must be a string.")
         return value
+
+    def whole_number(self, name: str) -> int:
+        value = self.body.get(name)
+        if type(value) is not int or value < 0:
+            raise invalid(f"{name} must be a whole number, 0 or more.")
+        return value
+
+    def query_number(self, name: str) -> int | None:
+        value = self.query.get(name)
+        if value is None:
+            return None
+        if not re.fullmatch("[0-9]{1,18}", value) or int(value) == 0:
+            raise bad_request(f"{name} must be a whole number, 1 or more.")
+        return int(value)
+
+    def with_url(self, doc: dict[str, object]) -> dict[str, object]:
+        return {**doc, "url": f"{self.base_url}/d/{doc['id']}"}
 
 
 @dataclass(frozen=True)
@@ -51,6 +76,7 @@ class Route:
     path: str
     who: Who
     handle: Callable[[Call], Answer]
+    max_body: int = MAX_BODY
 
     def match(self, method: str, path: str) -> dict[str, str] | None:
         pattern = API + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", self.path)
@@ -93,6 +119,78 @@ def revoke_token(call: Call) -> Answer:
     return Answer(HTTPStatus.NO_CONTENT)
 
 
+def publish(call: Call) -> Answer:
+    doc_id, title, markdown = call.path["id"], call.text("title"), call.text("markdown")
+    base = call.whole_number("base")
+    if not docs.valid_id(doc_id):
+        raise invalid(
+            "The id must be 1 to 80 of a-z, 0-9 and -, starting with a letter or a digit."
+        )
+    if not docs.valid_title(title):
+        raise invalid(
+            f"title must be 1 to {docs.MAX_TITLE} characters, on one line"
+            " and with something that can be seen."
+        )
+    try:
+        size = len(markdown.encode())
+    except UnicodeEncodeError:
+        raise invalid("markdown has half a surrogate pair, which is not a character.") from None
+    if size > docs.MAX_MARKDOWN:
+        raise too_large()
+    version, new = docs.publish(call.db, doc_id, title, markdown, base, call.caller)
+    status = HTTPStatus.CREATED if new else HTTPStatus.OK
+    return Answer(status, call.with_url({"id": doc_id, "version": version}))
+
+
+def list_docs(call: Call) -> Answer:
+    query, before = call.query.get("q", ""), None
+    if len(query) > MAX_QUERY:
+        raise bad_request(f"q must be {MAX_QUERY} characters or fewer.")
+    limit = call.query_number("limit") or 50
+    if limit > MAX_LIST:
+        raise bad_request(f"limit must be {MAX_LIST} or less.")
+    if "before" in call.query:
+        at, _, doc_id = call.query["before"].partition("_")
+        if not re.fullmatch("[0-9TZ:-]{20}", at) or not docs.valid_id(doc_id):
+            raise bad_request("before must be the next of an earlier answer.")
+        before = at, doc_id
+    found = docs.find(call.db, query, before, limit + 1)
+    page = found[:limit]
+    more = len(found) > limit
+    return Answer(
+        HTTPStatus.OK,
+        {
+            "docs": [call.with_url(doc) for doc in page],
+            "next": f"{page[-1]['updated_at']}_{page[-1]['id']}" if more else None,
+        },
+    )
+
+
+def read_doc(call: Call) -> Answer:
+    html = call.query.get("html", "0")
+    if html not in ("0", "1"):
+        raise bad_request("html must be 1 or 0.")
+    doc = docs.read(call.db, call.path["id"], call.query_number("version"))
+    if doc is None:
+        raise no_document()
+    if html == "1":
+        doc["html"] = render(str(doc["markdown"]))
+    return Answer(HTTPStatus.OK, call.with_url(doc))
+
+
+def list_versions(call: Call) -> Answer:
+    versions = docs.list_versions(call.db, call.path["id"])
+    if not versions:
+        raise no_document()
+    return Answer(HTTPStatus.OK, {"versions": versions})
+
+
+def delete_doc(call: Call) -> Answer:
+    if not docs.delete(call.db, call.path["id"]):
+        raise no_document()
+    return Answer(HTTPStatus.NO_CONTENT)
+
+
 ROUTES: Sequence[Route] = (
     Route("POST", "/session", Who.ANYONE, sign_in),
     Route("DELETE", "/session", Who.OWNER, sign_out),
@@ -100,6 +198,11 @@ ROUTES: Sequence[Route] = (
     Route("GET", "/tokens", Who.OWNER, list_tokens),
     Route("POST", "/tokens", Who.OWNER, make_token),
     Route("DELETE", "/tokens/{id}", Who.OWNER, revoke_token),
+    Route("PUT", "/docs/{id}", Who.BOTH, publish, MAX_DOCUMENT_BODY),
+    Route("GET", "/docs", Who.BOTH, list_docs),
+    Route("GET", "/docs/{id}", Who.BOTH, read_doc),
+    Route("GET", "/docs/{id}/versions", Who.BOTH, list_versions),
+    Route("DELETE", "/docs/{id}", Who.OWNER, delete_doc),
 )
 
 
@@ -110,14 +213,18 @@ def create_app(database: Path, base_url: str) -> "WSGIApplication":
         try:
             answer = respond(environ, database, base_url, checker)
         except Refused as refused:
-            answer = Answer(refused.status, error(refused.code, refused.message))
+            answer = Answer(refused.status, error(refused.code, refused.message, refused.details))
         except sqlite3.Error:
             log.exception("The database cannot be used")
             answer = Answer(
                 HTTPStatus.SERVICE_UNAVAILABLE,
                 error("unavailable", "The database cannot be used."),
             )
-        headers = {"Cache-Control": "no-store", **answer.headers}
+        headers = {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            **answer.headers,
+        }
         body = b""
         if answer.status != HTTPStatus.NO_CONTENT:
             body = json.dumps(answer.body, separators=(",", ":")).encode()
@@ -143,8 +250,10 @@ def respond(
             cookie, headers = access.session_cookie(environ), {}
             if caller.kind == "person" and access.renew_session(connection, cookie):
                 headers = access.set_cookie(cookie)
-            body = {} if method == "GET" else read_body(environ)
-            answer = route.handle(Call(connection, caller, cookie, parts, body, checker))
+            body = {} if method == "GET" else read_body(environ, route.max_body)
+            query = read_query(environ)
+            call = Call(connection, caller, cookie, parts, body, query, checker, base_url)
+            answer = route.handle(call)
             return Answer(answer.status, answer.body, {**headers, **answer.headers})
     raise Refused(HTTPStatus.NOT_FOUND, "not_found", "No such page.")
 
@@ -155,15 +264,22 @@ def health(database: Path) -> Answer:
     return Answer(HTTPStatus.OK, {"ok": True})
 
 
-def read_body(environ: "WSGIEnvironment") -> dict[str, object]:
+def read_query(environ: "WSGIEnvironment") -> dict[str, str]:
+    try:
+        return dict(parse_qsl(environ.get("QUERY_STRING", ""), errors="strict"))
+    except ValueError:
+        raise bad_request("The part of the address after ? is not valid.") from None
+
+
+def read_body(environ: "WSGIEnvironment", max_body: int) -> dict[str, object]:
     length = int(environ.get("CONTENT_LENGTH") or 0)
     if length == 0 and environ["REQUEST_METHOD"] == "DELETE":
         return {}
     media_type = environ.get("CONTENT_TYPE", "").partition(";")[0].strip().lower()
     if media_type != "application/json":
         raise bad_request("Send JSON, with the header Content-Type: application/json.")
-    if length > MAX_BODY:
-        raise Refused(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too_large", "This is too large.")
+    if length > max_body:
+        raise too_large()
     try:
         body = json.loads(environ["wsgi.input"].read(length))
     except (ValueError, RecursionError):
@@ -181,5 +297,13 @@ def invalid(message: str) -> Refused:
     return Refused(HTTPStatus.UNPROCESSABLE_ENTITY, "invalid", message)
 
 
-def error(code: str, message: str) -> object:
-    return {"error": {"code": code, "message": message}}
+def too_large() -> Refused:
+    return Refused(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too_large", "This is too large.")
+
+
+def no_document() -> Refused:
+    return Refused(HTTPStatus.NOT_FOUND, "not_found", "No such document.")
+
+
+def error(code: str, message: str, details: dict[str, object] | None = None) -> object:
+    return {"error": {"code": code, "message": message, **(details or {})}}

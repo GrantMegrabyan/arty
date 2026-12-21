@@ -2,12 +2,12 @@
 
 Documents your coding agents write, with comments.
 
-Coding agents will publish Markdown documents here. You will read them on a laptop or a phone and
-comment on a paragraph, and the agent will answer in the same thread.
+Coding agents publish Markdown documents here. You will read them on a laptop or a phone and comment
+on a paragraph, and the agent will answer in the same thread.
 
-**It does none of that yet.** So far there is a server with an owner who can sign in, and tokens for
-agents. There are no documents, comments or pages. There is no release, and nothing to use until the
-first one.
+**Most of that is not there yet.** So far there is a server with an owner who can sign in, tokens for
+agents, and documents with their versions, all through the API. There are no comments and no pages.
+There is no release yet.
 
 ## Run what is there
 
@@ -60,6 +60,11 @@ It is under `/api/v1`, with JSON both ways.
 | `GET /tokens` | Owner | Lists the tokens, without their secret part |
 | `POST /tokens` | Owner | Makes a token for `{"agent": "builder"}`. The answer is the only time it is shown |
 | `DELETE /tokens/{id}` | Owner | Revokes a token |
+| `PUT /docs/{id}` | Both | Creates or updates a document |
+| `GET /docs?q=&before=&limit=` | Both | Lists the documents, newest update first |
+| `GET /docs/{id}?version=&html=1` | Both | One document, in its latest version unless you name another |
+| `GET /docs/{id}/versions` | Both | Lists its versions, newest first |
+| `DELETE /docs/{id}` | Owner | Deletes it with all its versions |
 
 - **The owner** has the cookie. Every request of theirs that changes something, sign-in included, needs
   an `Origin` header equal to `BASE_URL`, so that no other website can make it.
@@ -77,6 +82,34 @@ curl -b "$jar" -H "Origin: $site" --json '{"agent": "builder"}' $site/api/v1/tok
 curl -b "$jar" -H "Origin: $site" -X DELETE $site/api/v1/session
 rm "$jar"
 ```
+
+### Documents
+
+This publishes `design.md` with a token in `$token`. It needs [jq](https://jqlang.org):
+
+```sh
+jq -n --rawfile markdown design.md '{title: "Cache design", $markdown, base: 0}' |
+  curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/cache-design
+```
+
+- **The id** is yours to pick: 1 to 80 of `a-z`, `0-9` and `-`, starting with a letter or a digit.
+- **`base`** is the version you changed, and 0 for a new document. If it is not the latest, the answer
+  is 409 with the `latest` number, so nobody overwrites a version they have not seen.
+- **Repeating a request is safe.** If the latest version already has this title and text, nothing
+  changes.
+- **Limits:** 1 MiB of Markdown and 200 characters of title.
+- **Search:** `q` finds the documents with every one of its words in the title or the latest text.
+- **Pages:** `limit` is 50 unless you say otherwise, and 200 at most. Send an answer's `next` as
+  `before` to get the page after it. On the last page `next` is `null`.
+
+`html=1` adds the document as HTML. Each heading, paragraph, code block and table row has the line it
+starts on in `data-line`; in a list without blank lines, the list item has it. HTML in a document is
+shown as text, links go only to `http`, `https`, `mailto` and addresses without a scheme, and an image
+is shown only if it is embedded as `data:`. Any other image becomes a link, so that opening a document
+tells no other server about it.
+
+**A secret in a document** is removed by deleting the document, which overwrites its text in the
+database. Copies and backups still hold it, so replace the secret too.
 
 ## Upgrades
 

@@ -45,9 +45,16 @@ NOBODY = Caller("nobody", 0, "")
 
 
 class Refused(Exception):
-    def __init__(self, status: HTTPStatus, code: str, message: str) -> None:
+    def __init__(
+        self,
+        status: HTTPStatus,
+        code: str,
+        message: str,
+        details: dict[str, object] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status, self.code, self.message = status, code, message
+        self.details = details or {}
 
 
 def admit(db: sqlite3.Connection, environ: "WSGIEnvironment", who: Who, base_url: str) -> Caller:

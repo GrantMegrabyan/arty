@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = ["waitress>=3.0.2"]
+dependencies = ["markdown-it-py>=4.4.0", "pygments>=2.21.0", "waitress>=3.0.2"]
 
 [project.scripts]
 arty = "arty.cli:main"
@@ -15,7 +15,7 @@ arty = "arty.cli:main"
 Source = "https://github.com/GrantMegrabyan/arty"
 
 [dependency-groups]
-dev = ["mypy", "pytest", "ruff"]
+dev = ["mypy", "pytest", "ruff", "types-pygments"]
 
 [build-system]
 requires = ["uv_build>=0.11.19,<0.15"]

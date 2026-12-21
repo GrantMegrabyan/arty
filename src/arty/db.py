@@ -21,6 +21,17 @@ MIGRATIONS: Sequence[Migration] = (
         " agent_id INTEGER NOT NULL REFERENCES agents (id), hash TEXT NOT NULL UNIQUE,"
         " created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)",
     ),
+    (
+        "CREATE TABLE docs (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL,"
+        " latest INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+        " search TEXT NOT NULL)",
+        "CREATE INDEX docs_by_update ON docs (updated_at, id)",
+        "CREATE TABLE versions (doc_id TEXT NOT NULL REFERENCES docs (id), n INTEGER NOT NULL,"
+        " title TEXT NOT NULL, markdown TEXT NOT NULL,"
+        " person_id INTEGER REFERENCES people (id), agent_id INTEGER REFERENCES agents (id),"
+        " created_at TEXT NOT NULL, PRIMARY KEY (doc_id, n),"
+        " CHECK ((person_id IS NULL) <> (agent_id IS NULL)))",
+    ),
 )
 
 
@@ -32,6 +43,7 @@ def connect(path: Path, create: bool = False) -> sqlite3.Connection:
     mode = "rwc" if create else "rw"
     db = sqlite3.connect(f"{path.absolute().as_uri()}?mode={mode}", uri=True, isolation_level=None)
     db.execute("PRAGMA foreign_keys = ON")
+    db.execute("PRAGMA secure_delete = ON")
     return db
 
 

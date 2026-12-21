@@ -10,10 +10,10 @@ from pathlib import Path
 import waitress
 
 from arty import access, db
-from arty.app import create_app
+from arty.app import MAX_DOCUMENT_BODY, create_app
 
 THREADS = 2 * (access.MAX_WAITING + 1)
-MAX_REQUEST = 1024 * 1024
+MAX_REQUEST = MAX_DOCUMENT_BODY + 1
 
 
 def main() -> None:

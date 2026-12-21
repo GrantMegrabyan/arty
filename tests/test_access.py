@@ -1,5 +1,3 @@
-import io
-import json
 import logging
 import re
 import sqlite3
@@ -12,12 +10,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import BASE_URL, PASSWORD, Client, set_owner
 
 from arty import access, db
-from arty.app import MAX_BODY, ROUTES, Route, create_app
+from arty.app import MAX_BODY, ROUTES, Route
 
-BASE_URL = "https://docs.example.com"
-PASSWORD = "an example password"
 OTHER_SITES = [
     None,
     "",
@@ -40,91 +37,8 @@ def label(route: Route) -> str:
     return f"{route.method} {route.path}"
 
 
-class Client:
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.app = create_app(path, BASE_URL)
-
-    def request(
-        self,
-        method: str,
-        path: str,
-        body: object = None,
-        *,
-        cookie: str | None = None,
-        authorization: str | None = None,
-        origin: str | None = BASE_URL,
-        content_type: str = "application/json",
-    ) -> tuple[int, Any, dict[str, str]]:
-        data = (
-            body if isinstance(body, bytes) else b"" if body is None else json.dumps(body).encode()
-        )
-        environ: dict[str, Any] = {
-            "REQUEST_METHOD": method,
-            "PATH_INFO": f"/api/v1{path}",
-            "CONTENT_TYPE": content_type,
-            "CONTENT_LENGTH": str(len(data)),
-            "wsgi.input": io.BytesIO(data),
-        }
-        if cookie is not None:
-            environ["HTTP_COOKIE"] = f"other=1; {access.COOKIE}={cookie}; last=2"
-        if authorization is not None:
-            environ["HTTP_AUTHORIZATION"] = authorization
-        if origin is not None:
-            environ["HTTP_ORIGIN"] = origin
-        started: list[Any] = []
-        answer = b"".join(self.app(environ, lambda *given: started.extend(given)))  # type: ignore[arg-type]
-        status, headers = started
-        return int(status[:3]), json.loads(answer) if answer else None, dict(headers)
-
-    def sign_in(self, password: object = PASSWORD) -> str:
-        status, _, headers = self.request("POST", "/session", {"password": password})
-        assert status == 204
-        return headers["Set-Cookie"].partition(";")[0].partition("=")[2]
-
-    def token(self, cookie: str, agent: str = "builder") -> str:
-        status, body, _ = self.request("POST", "/tokens", {"agent": agent}, cookie=cookie)
-        assert status == 201
-        return str(body["token"])
-
-    def rows(self, sql: str) -> list[tuple[Any, ...]]:
-        with closing(db.connect(self.path)) as connection:
-            return connection.execute(sql).fetchall()
-
-    def everything(self) -> list[list[tuple[Any, ...]]]:
-        return [
-            self.rows(f"SELECT * FROM {table}")
-            for table in ("people", "sessions", "agents", "tokens")
-        ]
-
-
-@pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Client:
-    monkeypatch.setattr(access, "SECONDS_PER_PASSWORD", 0.0)
-    monkeypatch.setattr(access, "SCRYPT_COST", (2, 8, 1))
-    path = tmp_path / "arty.db"
-    db.upgrade(path)
-    set_owner(path, PASSWORD)
-    return Client(path)
-
-
-@pytest.fixture
-def cookie(client: Client) -> str:
-    return client.sign_in()
-
-
-@pytest.fixture
-def token(client: Client, cookie: str) -> str:
-    return client.token(cookie)
-
-
-def set_owner(path: Path, password: str, name: str = "Sam") -> None:
-    with closing(db.connect(path)) as connection:
-        access.set_owner(connection, name, password)
-
-
 def send(client: Client, route: Route, **given: Any) -> tuple[int, Any, dict[str, str]]:
-    body = {"password": PASSWORD, "agent": "builder"}
+    body = {"password": PASSWORD, "agent": "builder", "title": "New", "markdown": "New", "base": 1}
     return client.request(route.method, route.path.replace("{id}", "1"), body, **given)
 
 
@@ -136,11 +50,16 @@ def test_who_may_do_what() -> None:
         "GET /tokens": "OWNER",
         "POST /tokens": "OWNER",
         "DELETE /tokens/{id}": "OWNER",
+        "PUT /docs/{id}": "BOTH",
+        "GET /docs": "BOTH",
+        "GET /docs/{id}": "BOTH",
+        "GET /docs/{id}/versions": "BOTH",
+        "DELETE /docs/{id}": "OWNER",
     }
 
 
 @pytest.mark.parametrize("route", SIGNED_IN, ids=label)
-def test_a_credential_is_needed(client: Client, token: str, route: Route) -> None:
+def test_a_credential_is_needed(client: Client, token: str, doc: str, route: Route) -> None:
     before = client.everything()
     for given in (
         {},
@@ -158,7 +77,7 @@ def test_a_credential_is_needed(client: Client, token: str, route: Route) -> Non
     "route", [route for route in ROUTES if route.who is not access.Who.BOTH], ids=label
 )
 def test_a_token_is_refused_on_the_owners_routes(
-    client: Client, cookie: str, token: str, route: Route
+    client: Client, cookie: str, token: str, doc: str, route: Route
 ) -> None:
     send(client, route, authorization=f"Bearer {token}")
     before = client.everything()
@@ -174,7 +93,7 @@ def test_a_token_is_refused_on_the_owners_routes(
 @pytest.mark.parametrize("origin", OTHER_SITES)
 @pytest.mark.parametrize("route", CHANGING, ids=label)
 def test_other_sites_are_refused(
-    client: Client, cookie: str, token: str, route: Route, origin: str | None
+    client: Client, cookie: str, token: str, doc: str, route: Route, origin: str | None
 ) -> None:
     age_session(client, timedelta(days=9))
     before = client.everything()
@@ -292,7 +211,7 @@ def test_a_bad_body(client: Client, body: bytes, content_type: str, status: int)
     ("body", "content_type"), [(b"x", "text/plain"), (b"{}", "text/plain"), (b"x", "")]
 )
 def test_a_change_must_be_json(
-    client: Client, cookie: str, token: str, route: Route, body: bytes, content_type: str
+    client: Client, cookie: str, token: str, doc: str, route: Route, body: bytes, content_type: str
 ) -> None:
     before = client.everything()
     path = route.path.replace("{id}", "1")
@@ -301,8 +220,10 @@ def test_a_change_must_be_json(
     assert client.everything() == before
 
 
-@pytest.mark.parametrize("path", ["/tokens/1", "/session"])
-def test_a_delete_needs_no_body(client: Client, cookie: str, token: str, path: str) -> None:
+@pytest.mark.parametrize("path", ["/tokens/1", "/docs/1", "/session"])
+def test_a_delete_needs_no_body(
+    client: Client, cookie: str, token: str, doc: str, path: str
+) -> None:
     assert client.request("DELETE", path, b"", cookie=cookie, content_type="")[0] == 204
 
 
