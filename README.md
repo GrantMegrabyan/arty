@@ -112,8 +112,13 @@ a comment on the text you see, and arty carries it to the latest version.
 Press **?** in a document for keyboard shortcuts. Switch to numbered Markdown with **m** and
 back to the rendered view to comment. Copy Markdown with **c** or the current link with **l**.
 The link keeps the view and any version you selected. Open plain text with **r** or download
-the displayed version with **d**. Press **t** to cycle through automatic, light and dark themes.
-Your browser remembers the theme. On a phone, open **•••** for more controls.
+the displayed version with **d**. On a phone, open **•••** for more controls.
+
+Use the palette icon on any page to choose a theme. arty follows your system by default.
+Catppuccin System switches between Latte in light mode and Mocha in dark mode. You can
+also choose Latte, Frappé, Macchiato or Mocha regardless of the system setting. Your browser
+remembers the choice across tabs. In the reader, **t** cycles through arty’s original system,
+light and dark modes.
 
 ## Forgotten password
 

@@ -168,13 +168,13 @@ def test_retry(page: Page, server: Server, selector: str) -> None:
 
 def test_history_delete_and_refresh(page: Page, server: Server) -> None:
     page.goto("/d/river")
-    page.locator("select").select_option("1")
+    page.get_by_label("Version", exact=True).select_option("1")
     page.locator(".mark").first.click()
     expect(page.locator("aside")).to_be_visible()
     expect(page.locator("textarea")).to_have_count(0)
     page.keyboard.press("Escape")
     page.get_by_text("Read the latest").click()
-    expect(page.locator("select")).to_have_value("2")
+    expect(page.get_by_label("Version", exact=True)).to_have_value("2")
     assert server.agent.publish("river", RIVER + "New text", 2)[0] == 200
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.get_by_text("Document updated", exact=False)).to_be_visible()
@@ -629,7 +629,7 @@ def test_live_pages(page: Page, server: Server, owner: Api, width: int) -> None:
     expect(page.get_by_text("Reopen")).to_be_visible()
     expect(page.get_by_text("Document updated", exact=False)).to_be_visible()
     expect(library.locator(".waiting")).to_have_text("1 waiting")
-    expect(page.locator("select")).to_have_value("2")
+    expect(page.get_by_label("Version", exact=True)).to_have_value("2")
     expect(field).to_have_value("My draft")
     expect(field).to_be_focused()
     assert field.evaluate("e => [e.selectionStart, e.selectionEnd]") == [1, 4]
@@ -653,11 +653,11 @@ def test_live_version(page: Page, server: Server, width: int) -> None:
     assert page.evaluate("scrollY") == position
     assert "Listening at dawn" in page.evaluate("getSelection().toString()")
     expect(source).to_be_visible()
-    page.locator("select").select_option("1")
-    expect(page.locator("select")).to_have_value("1")
+    page.get_by_label("Version", exact=True).select_option("1")
+    expect(page.get_by_label("Version", exact=True)).to_have_value("1")
     assert server.agent.publish("river", "Another", 3)[0] == 200
     expect(page.get_by_text("Document updated", exact=False)).to_be_visible()
-    expect(page.locator("select")).to_have_value("1")
+    expect(page.get_by_label("Version", exact=True)).to_have_value("1")
     expect(source).to_contain_text("five sites")
 
 
@@ -817,3 +817,137 @@ def test_first_thread_during_draft(page: Page, server: Server, owner: Api, width
     assert page.evaluate(positions) == before
     expect(field).to_be_focused()
     expect(field).to_have_value("Still writing")
+
+
+PAPERS = {
+    "automatic": "rgb(252, 251, 247)",
+    "light": "rgb(252, 251, 247)",
+    "dark": "rgb(25, 30, 32)",
+    "catppuccin": "rgb(239, 241, 245)",
+    "latte": "rgb(239, 241, 245)",
+    "frappe": "rgb(48, 52, 70)",
+    "macchiato": "rgb(36, 39, 58)",
+    "mocha": "rgb(30, 30, 46)",
+}
+
+
+def test_theme_before_paint(visitor: Page) -> None:
+    page = visitor
+    page.emulate_media(color_scheme="light")
+    page.add_init_script("""new MutationObserver((_, observer) => {
+        if (document.querySelector('link[rel=stylesheet]')) {
+            window.beforeStyle = document.documentElement.dataset.theme
+            observer.disconnect()
+        }
+    }).observe(document, {childList:true, subtree:true})""")
+    page.goto("/")
+    picker = page.get_by_role("combobox", name="Theme")
+    expect(picker).to_have_value("automatic")
+    for choice, paper in PAPERS.items():
+        picker.select_option(choice)
+        page.reload()
+        expect(picker).to_have_value(choice)
+        assert page.evaluate("window.beforeStyle") == (
+            "latte" if choice == "catppuccin" else choice
+        )
+        expect(page.locator("html")).to_have_css("background-color", paper)
+    page.evaluate("localStorage.setItem('theme','unknown')")
+    page.reload()
+    expect(picker).to_have_value("automatic")
+    assert page.evaluate("window.beforeStyle") == "automatic"
+
+
+def test_theme_pages(page: Page) -> None:
+    for url, ready in [
+        ("/", ".row"),
+        ("/settings", "nav"),
+        ("/d/river", "article"),
+        ("/d/river?view=source", ".source"),
+        ("/d/missing", ".error"),
+    ]:
+        page.goto(url)
+        page.locator(ready).first.wait_for()
+        if page.locator("header").count():
+            page.get_by_label("Document menu").tap()
+        picker = page.get_by_role("combobox", name="Theme")
+        expect(picker).to_be_in_viewport()
+        for choice, paper in PAPERS.items():
+            page.emulate_media(color_scheme="light")
+            picker.select_option(choice)
+            expect(page.locator("html")).to_have_css("background-color", paper)
+            page.emulate_media(color_scheme="dark")
+            expected = {"automatic": "dark", "catppuccin": "mocha"}.get(choice, choice)
+            expect(page.locator("html")).to_have_css("background-color", PAPERS[expected])
+
+
+def test_theme_in_discussion(page: Page) -> None:
+    other = page.context.new_page()
+    other.goto("/")
+    page.goto("/d/river")
+    page.locator('[data-at="20"]').tap()
+    field = page.locator("textarea")
+    field.fill("Along the shore")
+    field.evaluate("e=>e.setSelectionRange(2,6)")
+    y = page.evaluate("scrollY")
+    page.get_by_label("Document menu").tap()
+    picker = page.get_by_role("combobox", name="Theme")
+    picker.press("End")
+    expect(other.get_by_role("combobox", name="Theme")).to_have_value("mocha")
+    expect(field).to_have_value("Along the shore")
+    assert field.evaluate("e=>[e.selectionStart,e.selectionEnd]") == [2, 6]
+    assert page.evaluate("scrollY") == y
+    block = page.locator(".selected")
+    block.evaluate("e=>getSelection().selectAllChildren(e)")
+    picker.click()
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("Enter")
+    expect(picker).to_have_value("macchiato")
+    assert page.evaluate("getSelection().toString()") == block.inner_text()
+    other.evaluate("localStorage.removeItem('theme')")
+    expect(picker).to_have_value("automatic")
+    other.close()
+
+
+def test_theme_contrast(page: Page) -> None:
+    def luminance(rgb: str) -> float:
+        def linear(channel: str) -> float:
+            value = int(channel) / 255
+            return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+        red, green, blue = map(linear, rgb.removeprefix("rgb(").removesuffix(")").split(","))
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+    page.set_viewport_size({"width": 1360, "height": 844})
+    page.goto("/d/river")
+    page.locator('[data-at="5"]').click()
+    page.locator("textarea").fill("A reply")
+    for choice in PAPERS:
+        page.get_by_role("combobox", name="Theme").select_option(choice)
+        pairs = page.evaluate("""() => {
+            const root = getComputedStyle(document.documentElement)
+            const pairs = {}
+            for (const selector of ['article', 'header .author', 'header time', '.selected',
+                    'article a', 'th', 'pre .k', '.notice', '.notice a', '.mark', 'textarea',
+                    '.composer .primary', '.submit span', '.icon', '.active']) {
+                let node = document.querySelector(selector)
+                const color = getComputedStyle(node).color
+                while (getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)')
+                    node = node.parentElement
+                pairs[selector] = [color, getComputedStyle(node).backgroundColor]
+            }
+            if (root.getPropertyValue('--overlay')) {
+                const field = document.querySelector('textarea')
+                pairs.border = [getComputedStyle(field).borderColor, root.backgroundColor]
+                pairs.scrollbar = root.scrollbarColor.match(/rgb\\([^)]+\\)/g)
+            }
+            return pairs
+        }""")
+        for element, (foreground, background) in pairs.items():
+            low, high = sorted(map(luminance, (foreground, background)))
+            minimum = 3 if element in ("border", "scrollbar") else 4.5
+            assert (high + 0.05) / (low + 0.05) >= minimum, (
+                choice,
+                element,
+                foreground,
+                background,
+            )

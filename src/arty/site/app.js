@@ -1,3 +1,4 @@
+import {themePicker} from "./tools.js"
 import {reader} from "./reader.js"
 
 export const main = document.querySelector("main")
@@ -104,7 +105,7 @@ function form(label, submit, password = false) {
 
 function signIn() {
     document.title = "Sign in · arty"
-    main.replaceChildren(el("section", "login", el("strong", "logo", "arty"),
+    main.replaceChildren(el("section", "login", themePicker(), el("strong", "logo", "arty"),
         el("h1", "", "Sign in"), form("Sign in", async password => {
             await api("session", "POST", {password})
             location.reload()
@@ -293,7 +294,7 @@ async function start() {
         }
     }
     main.replaceChildren(el("nav", "", home ? link("arty", "/", "logo") :
-        link("‹  Documents", "/"), link("Settings", "/settings")))
+        link("‹  Documents", "/"), link("Settings", "/settings"), themePicker()))
     if (home) library()
     else if (location.pathname === "/settings") await settings(me)
     else if (/^\/d\/[a-z0-9][a-z0-9-]{0,79}$/.test(location.pathname))
@@ -305,6 +306,6 @@ window.addEventListener("pageshow", e => {
     if (e.persisted) location.reload()
 })
 start().catch(e => {
-    if (!main.querySelector(".login")) main.replaceChildren(link("‹ Documents", "/"),
+    if (!main.querySelector(".login")) main.replaceChildren(themePicker(), link("‹ Documents", "/"),
         el("p", "error", e.message), button("Retry", () => location.reload()))
 })

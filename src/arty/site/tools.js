@@ -1,6 +1,7 @@
 import {el, link, button, main} from "./app.js"
 
 const paths = {
+    palette: "M12 3a9 9 0 1 0 0 18c4 0-2-6 3-6h2c7 0 4-12-5-12ZM7 12h.5M10 8h.5M15 8h.5M17 11h.5",
     home: "M3 11l9-8 9 8M5 10v11h5v-7h4v7h5V10",
     source: "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
     rendered: "M3 5h18v14H3zM7 9h10M7 12h10M7 15h5",
@@ -34,6 +35,24 @@ export function icon(node, name, label, key) {
     return node
 }
 
+export function themePicker() {
+    const existing = main.querySelector(".picker")
+    if (existing) return existing
+    const picker = icon(el("label", "picker"), "palette", "Theme")
+    const select = el("select")
+    select.ariaLabel = "Theme"
+    for (const [value, name] of themes.choices) select.add(new Option(name, value))
+    select.onchange = () => themes.choose(select.value)
+    function sync() {
+        select.value = themes.current
+        picker.title = "Theme · " + themes.choices.get(themes.current)
+    }
+    sync()
+    document.addEventListener("themechange", sync)
+    picker.append(select)
+    return picker
+}
+
 export function tools(doc, change, remove) {
     const status = el("div", "toast")
     status.role = "status"
@@ -59,19 +78,17 @@ export function tools(doc, change, remove) {
     // A normal navigation can be suppressed when the shortcut follows a tap.
     // Let the server supply the filename through Content-Disposition.
     download.download = ""
-    const themes = ["automatic", "light", "dark"]
-    const root = document.documentElement
-    let mode = root.dataset.theme || themes[0]
+    // Keep the original quick toggle and its keyboard shortcut.
+    const modes = ["automatic", "light", "dark"]
     const theme = button("", () => {
-        mode = themes[(themes.indexOf(mode) + 1) % themes.length]
-        root.dataset.theme = mode
-        showTheme()
-        try { localStorage.setItem("theme", mode) } catch { /* Keep this page's choice. */ }
+        themes.choose(modes[(modes.indexOf(themes.current) + 1) % modes.length])
     })
     function showTheme() {
-        icon(theme, mode, "Change theme · " + mode, "t")
+        const mode = themes.current
+        icon(theme, modes.includes(mode) ? mode : "automatic", "Change theme · " + themes.choices.get(mode), "t")
     }
     showTheme()
+    document.addEventListener("themechange", showTheme)
     const help = el("dialog", "help", el("h2", "", "Keyboard shortcuts"))
     const show = icon(button("", () => help.showModal()), "help", "Keyboard shortcuts", "?")
     const keys = {m:view, c:markdown, l:address, r:raw, d:download, t:theme, "?":show}
@@ -81,20 +98,29 @@ export function tools(doc, change, remove) {
     }
     help.append(el("div", "row", "Send comment or reply", el("kbd", "", "⌘/Ctrl + Enter")))
     help.append(button("Close", () => help.close()))
-    const extra = el("div", "extra", raw, download, theme, show, icon(remove, "delete", "Delete document"))
+    const extra = el("div", "extra", raw, download, theme, themePicker(), show,
+        icon(remove, "delete", "Delete document"))
     const more = icon(button("", () => {
         more.ariaExpanded = String(extra.classList.toggle("expanded"))
     }), "more", "Document menu")
     more.ariaExpanded = "false"
+    // Opening the mobile menu must leave selected document text intact.
+    more.onmousedown = e => e.preventDefault()
+    theme.onmousedown = e => e.preventDefault()
     function dismiss() {
         extra.classList.remove("expanded")
         more.ariaExpanded = "false"
     }
     document.addEventListener("click", e => {
-        if (!more.contains(e.target)) dismiss()
+        if (!more.contains(e.target) && !e.target.closest(".picker")) dismiss()
     })
     document.addEventListener("keydown", e => {
-        if (e.key === "Escape") dismiss()
+        if (e.key === "Escape" && extra.classList.contains("expanded")) {
+            e.stopImmediatePropagation()
+            dismiss()
+            more.focus({preventScroll:true})
+            return
+        }
         if (!main.contains(view) || help.open || e.ctrlKey || e.altKey || e.metaKey ||
             e.repeat || e.isComposing || e.target.isContentEditable ||
             e.target.closest("input, textarea, select")) return
