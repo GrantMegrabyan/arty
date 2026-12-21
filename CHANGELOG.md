@@ -4,7 +4,7 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
-## Unreleased
+## 0.2.0
 
 - Send comments and replies with Command-Enter or Ctrl-Enter. Posting, resolving and reopening
   keep the discussion open. Retry a failed send with the same request id.
