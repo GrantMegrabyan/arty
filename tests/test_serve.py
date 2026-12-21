@@ -77,6 +77,24 @@ def test_health_fails_without_the_database(port: int, data: Path) -> None:
     assert not data.exists()
 
 
+def test_restore_is_refused_while_the_server_runs(port: int, data: Path, tmp_path: Path) -> None:
+    saved, before = tmp_path / "saved.db", (data / "arty.db").read_bytes()
+    results = [
+        subprocess.run(
+            [ARTY, command, saved],
+            env=environment(data),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        for command in ("backup", "restore")
+    ]
+    assert [result.returncode for result in results] == [0, 1]
+    assert "the server or arty owner is using" in results[1].stderr
+    assert (data / "arty.db").read_bytes() == before
+    assert request(port, "GET", "/health")[0] == 200
+
+
 def test_health_fails_on_a_damaged_database(port: int, data: Path) -> None:
     (data / "arty.db").write_bytes(b"not a database" * 1000)
     assert request(port, "GET", "/health")[0] == 503

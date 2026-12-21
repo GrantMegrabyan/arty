@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl
 
-from arty import access, db, docs, threads
+from arty import access, db, docs, feed, threads
 from arty.access import Caller, Refused, Who
 from arty.render import Limits, render
 
@@ -212,7 +212,7 @@ def list_versions(call: Call) -> Answer:
 
 
 def delete_doc(call: Call) -> Answer:
-    if not docs.delete(call.db, call.path["id"]):
+    if not docs.delete(call.db, call.path["id"], call.caller):
         raise access.not_found("document")
     return Answer(HTTPStatus.NO_CONTENT)
 
@@ -238,7 +238,14 @@ def resolve(call: Call) -> Answer:
     resolved = call.body.get("resolved")
     if not isinstance(resolved, bool):
         raise invalid("resolved must be true or false.")
-    return Answer(HTTPStatus.OK, threads.resolve(call.db, call.path["id"], resolved))
+    return Answer(HTTPStatus.OK, threads.resolve(call.db, call.path["id"], resolved, call.caller))
+
+
+def read_events(call: Call) -> Answer:
+    after = call.query.get("after")
+    if after not in (None, "now") and not feed.valid_cursor(after):
+        raise bad_request("after must be now, or the next of an earlier answer.")
+    return Answer(HTTPStatus.OK, feed.read(call.db, after, call.caller, call.base_url))
 
 
 ROUTES: Sequence[Route] = (
@@ -257,6 +264,7 @@ ROUTES: Sequence[Route] = (
     Route("GET", "/threads/{id}", Who.BOTH, read_thread),
     Route("POST", "/threads/{id}/comments", Who.BOTH, reply, MAX_COMMENT_BODY),
     Route("PATCH", "/threads/{id}", Who.OWNER, resolve),
+    Route("GET", "/events", Who.BOTH, read_events),
 )
 
 

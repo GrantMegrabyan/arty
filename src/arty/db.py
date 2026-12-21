@@ -1,6 +1,9 @@
+import os
+import shutil
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import closing
+from itertools import count
 from pathlib import Path
 
 type Migration = Sequence[str]
@@ -54,10 +57,33 @@ MIGRATIONS: Sequence[Migration] = (
         " CHECK ((person_id IS NULL) <> (agent_id IS NULL)))",
         "CREATE INDEX comments_by_thread ON comments (thread_id)",
     ),
+    (
+        "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL,"
+        " at TEXT NOT NULL,"
+        " person_id INTEGER REFERENCES people (id), agent_id INTEGER REFERENCES agents (id),"
+        " doc_id TEXT NOT NULL, version INTEGER, thread_id TEXT, comment_id TEXT,"
+        " CHECK ((person_id IS NULL) <> (agent_id IS NULL)))",
+        "INSERT INTO events"
+        " (type, at, person_id, agent_id, doc_id, version, thread_id, comment_id)"
+        " SELECT type, at, person_id, agent_id, doc_id, version, thread_id, comment_id FROM ("
+        "SELECT 'published' AS type, created_at AS at, person_id, agent_id, doc_id,"
+        " n AS version, NULL AS thread_id, NULL AS comment_id, 1 AS kind, n AS place"
+        " FROM versions"
+        " UNION ALL SELECT 'comment', comments.created_at, comments.person_id,"
+        " comments.agent_id, doc_id, NULL, thread_id, comments.id, 2, comments.seq"
+        " FROM comments JOIN threads ON threads.id = thread_id"
+        " UNION ALL SELECT 'resolved', resolved_at, (SELECT min(id) FROM people), NULL, doc_id,"
+        " NULL, id, NULL, 3, seq FROM threads WHERE resolved_at IS NOT NULL"
+        ") ORDER BY at, kind, place",
+    ),
 )
 
 
 class NewerDatabaseError(Exception):
+    pass
+
+
+class BadDatabaseError(Exception):
     pass
 
 
@@ -79,10 +105,7 @@ def upgrade(path: Path, migrations: Sequence[Migration] = MIGRATIONS) -> None:
         db.execute("BEGIN IMMEDIATE")
         current, wanted = schema_number(db), len(migrations)
         if current > wanted:
-            raise NewerDatabaseError(
-                f"{path} has schema {current}, and this version of arty knows only"
-                f" up to {wanted}. Run a newer version."
-            )
+            raise too_new(path, current, wanted)
         if current < wanted:
             if current > 0:
                 copy(path, path.with_name(f"{path.name}.before-{current}"))
@@ -93,12 +116,83 @@ def upgrade(path: Path, migrations: Sequence[Migration] = MIGRATIONS) -> None:
         db.execute("COMMIT")
 
 
-def copy(path: Path, target: Path) -> None:
+def too_new(path: Path, current: int, wanted: int) -> NewerDatabaseError:
+    return NewerDatabaseError(
+        f"{path} has schema {current}, and this version of arty knows only"
+        f" up to {wanted}. Run a newer version."
+    )
+
+
+def copy(
+    path: Path, target: Path, finish: Callable[[sqlite3.Connection], None] | None = None
+) -> None:
     unfinished = target.with_name(f"{target.name}.unfinished")
     unfinished.unlink(missing_ok=True)
-    with (
-        closing(connect(path)) as source,
-        closing(connect(unfinished, create=True)) as copied,
-    ):
-        source.backup(copied)
-    unfinished.replace(target)
+    try:
+        with (
+            closing(connect(path)) as source,
+            closing(connect(unfinished, create=True)) as copied,
+        ):
+            source.backup(copied)
+            if finish:
+                finish(copied)
+        unfinished.replace(target)
+    finally:
+        unfinished.unlink(missing_ok=True)
+
+
+def backup(path: Path, target: Path) -> None:
+    if target.exists() and path.exists() and target.samefile(path):
+        raise BadDatabaseError(f"{target} is the database itself. Name another file.")
+    copy(path, target, lambda copied: check(copied, path))
+
+
+def restore(source: Path, path: Path) -> Path | None:
+    kept = None
+
+    def finish(copied: sqlite3.Connection) -> None:
+        nonlocal kept
+        check(copied, source)
+        copied.execute("UPDATE meta SET epoch = lower(hex(randomblob(8)))")
+        kept = keep(path)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    copy(source, path, finish)
+    return kept
+
+
+def check(db: sqlite3.Connection, path: Path) -> None:
+    try:
+        current = schema_number(db)
+        if current > len(MIGRATIONS):
+            raise too_new(path, current, len(MIGRATIONS))
+        if current < 1 or db.execute("SELECT epoch FROM meta").fetchone() is None:
+            raise BadDatabaseError(f"{path} is not a database of arty.")
+        sound = db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        if not sound or db.execute("PRAGMA foreign_key_check").fetchone():
+            raise BadDatabaseError(f"{path} is damaged.")
+    except sqlite3.DatabaseError as error:
+        raise BadDatabaseError(f"{path} is damaged or not a database of arty: {error}.") from error
+
+
+def keep(path: Path) -> Path | None:
+    if not path.exists():
+        return None
+    try:
+        with closing(connect(path)) as db:
+            db.execute("BEGIN EXCLUSIVE")
+            db.execute("COMMIT")
+    except sqlite3.OperationalError:
+        raise
+    except sqlite3.DatabaseError:
+        pass
+    names = (path.with_name(f"{path.name}.before-restore-{n}") for n in count(1))
+    kept = next(name for name in names if not name.exists())
+    with path.open("rb") as current, kept.open("xb") as saved:
+        shutil.copyfileobj(current, saved)
+        saved.flush()
+        os.fsync(saved.fileno())
+    journal = path.with_name(f"{path.name}-journal")
+    if journal.exists():
+        journal.replace(kept.with_name(f"{kept.name}-journal"))
+    return kept

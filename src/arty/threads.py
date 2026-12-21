@@ -7,6 +7,7 @@ from dataclasses import replace
 from http import HTTPStatus
 from typing import Any
 
+from arty import events
 from arty.access import Caller, Refused, by, moment, not_found
 from arty.carry import Place, carry, find_edits, first_place, shorten
 from arty.render import Block, Budget, TooSlow, blocks
@@ -14,6 +15,10 @@ from arty.render import Block, Budget, TooSlow, blocks
 MAX_COMMENT = 20 * 1024
 MAX_REQUEST_ID = 64
 SECONDS_TO_FOLLOW = 10.0
+SUMMARY = (
+    "threads.id, resolved_at IS NOT NULL, threads.version, line, quote, now_line, now_text,"
+    " now_key = quote_key"
+)
 
 
 def start(
@@ -63,7 +68,7 @@ def start(
                         *(now.key, now.quote_key, now.copy, thread_id),
                     ),
                 )
-            add_comment(db, thread_id, body, request_id, author)
+            add_comment(db, doc_id, thread_id, body, request_id, author)
             return load(db, "id = ?", thread_id)[0]
 
 
@@ -72,27 +77,42 @@ def reply(
 ) -> dict[str, Any]:
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if not find_place(db, thread_id):
+        place = find_place(db, thread_id)
+        if not place:
             raise not_found("thread")
         earlier = find_repeat(db, body, request_id, author)
         if earlier and earlier != (thread_id, True):
             raise used_before()
         if not earlier:
-            add_comment(db, thread_id, body, request_id, author)
-            db.execute("UPDATE threads SET resolved_at = NULL WHERE id = ?", (thread_id,))
+            add_comment(db, place[0], thread_id, body, request_id, author)
+            set_resolved(db, place[0], thread_id, False, author)
         return load(db, "id = ?", thread_id)[0]
 
 
-def resolve(db: sqlite3.Connection, thread_id: str, resolved: bool) -> dict[str, Any]:
+def resolve(
+    db: sqlite3.Connection, thread_id: str, resolved: bool, author: Caller
+) -> dict[str, Any]:
     with db:
         db.execute("BEGIN IMMEDIATE")
-        changed = db.execute(
-            "UPDATE threads SET resolved_at = iif(?, coalesce(resolved_at, ?), NULL) WHERE id = ?",
-            (resolved, moment(), thread_id),
-        )
-        if changed.rowcount == 0:
+        place = find_place(db, thread_id)
+        if not place:
             raise not_found("thread")
+        set_resolved(db, place[0], thread_id, resolved, author)
         return load(db, "id = ?", thread_id)[0]
+
+
+def set_resolved(
+    db: sqlite3.Connection, doc_id: str, thread_id: str, resolved: bool, author: Caller
+) -> None:
+    now = moment()
+    changed = db.execute(
+        "UPDATE threads SET resolved_at = iif(?, ?, NULL)"
+        " WHERE id = ? AND (resolved_at IS NOT NULL) <> ?",
+        (resolved, now, thread_id, resolved),
+    )
+    if changed.rowcount:
+        kind = "resolved" if resolved else "reopened"
+        events.record(db, kind, now, author, doc_id, thread_id=thread_id)
 
 
 def read(db: sqlite3.Connection, thread_id: str) -> dict[str, Any]:
@@ -122,22 +142,31 @@ def load(db: sqlite3.Connection, which: str, *values: object) -> list[dict[str, 
     ):
         comments[thread_id].append({"id": comment_id, "by": by(*author), "at": at, "body": body})
     rows = db.execute(
-        "SELECT id, doc_id, resolved_at IS NOT NULL, version, line, quote, now_line, now_text,"
-        " now_key = quote_key"
-        f" FROM threads WHERE {which} ORDER BY seq",
+        f"SELECT doc_id, {SUMMARY} FROM threads WHERE {which} ORDER BY seq",
         values,
     )
     return [
-        {
-            "id": thread_id,
-            "doc": doc_id,
-            "resolved": bool(resolved),
-            "written_on": {"version": version, "line": line, "quote": quote},
-            "now": {"state": state(line, now_line, same), "line": now_line, "text": text},
-            "comments": comments[thread_id],
-        }
-        for thread_id, doc_id, resolved, version, line, quote, now_line, text, same in rows
+        {**summary(*thread), "doc": doc_id, "comments": comments[thread[0]]}
+        for doc_id, *thread in rows
     ]
+
+
+def summary(
+    thread_id: str,
+    resolved: int,
+    version: int,
+    line: int | None,
+    quote: str | None,
+    now_line: int | None,
+    text: str | None,
+    same: int | None,
+) -> dict[str, Any]:
+    return {
+        "id": thread_id,
+        "resolved": bool(resolved),
+        "written_on": {"version": version, "line": line, "quote": quote},
+        "now": {"state": state(line, now_line, same), "line": now_line, "text": text},
+    }
 
 
 def state(line: int | None, now_line: int | None, same: int | None) -> str:
@@ -276,13 +305,20 @@ def find_repeat(
 
 
 def add_comment(
-    db: sqlite3.Connection, thread_id: str, body: str, request_id: str, author: Caller
+    db: sqlite3.Connection,
+    doc_id: str,
+    thread_id: str,
+    body: str,
+    request_id: str,
+    author: Caller,
 ) -> None:
+    comment_id, now = secrets.token_hex(8), moment()
     db.execute(
         "INSERT INTO comments (id, thread_id, person_id, agent_id, body, created_at, request_id)"
         " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (secrets.token_hex(8), thread_id, *author.author, body, moment(), request_id),
+        (comment_id, thread_id, *author.author, body, now, request_id),
     )
+    events.record(db, "comment", now, author, doc_id, thread_id=thread_id, comment_id=comment_id)
 
 
 def used_before() -> Refused:

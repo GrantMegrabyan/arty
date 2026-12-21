@@ -1,10 +1,13 @@
 import argparse
+import fcntl
 import getpass
 import logging
 import os
 import re
+import sqlite3
 import sys
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import waitress
@@ -23,8 +26,23 @@ def main() -> None:
     commands.add_parser(
         "owner", help="set the owner's name and password, and sign every device out"
     ).set_defaults(run=owner)
+    for name, run, text in (
+        ("backup", backup, "copy the database to FILE, also while the server runs"),
+        (
+            "restore",
+            restore,
+            "put the backup FILE in place of the database, with the server stopped",
+        ),
+    ):
+        command = commands.add_parser(name, help=text)
+        command.add_argument("file", metavar="FILE", type=Path)
+        command.set_defaults(run=run)
     os.umask(0o077)
-    parser.parse_args().run()
+    given = parser.parse_args()
+    if "file" in given:
+        given.run(given.file)
+    else:
+        given.run()
 
 
 def serve() -> None:
@@ -40,18 +58,22 @@ def serve() -> None:
         )
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    database = open_database()
-    waitress.serve(
-        create_app(database, base_url),
-        host=host,
-        port=int(port),
-        threads=THREADS,
-        max_request_body_size=MAX_REQUEST,
-    )
+    with open_database() as database:
+        waitress.serve(
+            create_app(database, base_url),
+            host=host,
+            port=int(port),
+            threads=THREADS,
+            max_request_body_size=MAX_REQUEST,
+        )
 
 
 def owner() -> None:
-    database = open_database()
+    with open_database() as database:
+        set_owner(database)
+
+
+def set_owner(database: Path) -> None:
     print(f"This sets the owner in {database.absolute()} and signs every device out.")
     try:
         name = input("Name: ").strip()
@@ -69,13 +91,61 @@ def owner() -> None:
     print("Done. Sign in with the new password.")
 
 
-def open_database() -> Path:
-    database = Path(os.environ.get("DATA_DIR") or "data") / "arty.db"
+def backup(target: Path) -> None:
+    database = database_path()
     try:
-        db.upgrade(database)
-    except db.NewerDatabaseError as error:
-        sys.exit(f"arty: {error}")
-    return database
+        db.backup(database, target)
+    except (db.BadDatabaseError, db.NewerDatabaseError, sqlite3.Error, OSError) as error:
+        sys.exit(f"arty: no backup of {database.absolute()} was made: {error}")
+    print(f"Copied {database.absolute()} to {target.absolute()}.")
+
+
+def restore(source: Path) -> None:
+    database = database_path()
+    try:
+        with locked(database, fcntl.LOCK_EX):
+            kept = db.restore(source, database)
+    except (db.BadDatabaseError, db.NewerDatabaseError, sqlite3.Error, OSError) as error:
+        sys.exit(f"arty: {database.absolute()} was not replaced: {error}")
+    print(f"Restored {database.absolute()} from {source.absolute()}.")
+    if kept:
+        print(f"The database from before is {kept.absolute()}.")
+    print(
+        "The password, sign-ins and tokens are those of the backup."
+        " If you have changed the password or revoked a token since, do it again."
+    )
+
+
+def database_path() -> Path:
+    return Path(os.environ.get("DATA_DIR") or "data") / "arty.db"
+
+
+@contextmanager
+def open_database() -> Iterator[Path]:
+    database = database_path()
+    with locked(database, fcntl.LOCK_SH):
+        try:
+            db.upgrade(database)
+        except db.NewerDatabaseError as error:
+            sys.exit(f"arty: {error}")
+        yield database
+
+
+@contextmanager
+def locked(database: Path, how: int) -> Iterator[None]:
+    database.parent.mkdir(parents=True, exist_ok=True)
+    folder = os.open(database.parent, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(folder, how | fcntl.LOCK_NB)
+        except BlockingIOError:
+            other = "the server or arty owner" if how == fcntl.LOCK_EX else "arty restore"
+            sys.exit(
+                f"arty: {other} is using {database.absolute()}. Try again when it has stopped."
+            )
+        yield
+    finally:
+        os.close(folder)
 
 
 def origin(url: str) -> str | None:

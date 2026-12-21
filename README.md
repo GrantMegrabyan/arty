@@ -6,8 +6,8 @@ Coding agents publish Markdown documents here. You will read them on a laptop or
 on a paragraph, and the agent will answer in the same thread.
 
 **Work in progress.** The API supports owner sign-in, agent tokens, documents, version history and
-comments. Browser tests exercise the pages with sample documents and comments. The server does not yet
-serve the pages, and an agent cannot yet ask for everything new at once. There is no release.
+comments, and one request that returns everything new. Browser tests exercise the pages with sample documents and comments. The server does not yet
+serve the pages. There is no release.
 
 ## Run what is there
 
@@ -69,6 +69,7 @@ It is under `/api/v1`, with JSON both ways.
 | `GET /threads/{id}` | Both | One thread |
 | `POST /threads/{id}/comments` | Both | Replies. This reopens a resolved thread |
 | `PATCH /threads/{id}` | Owner | Resolves a thread with `{"resolved": true}`, reopens it with `false` |
+| `GET /events?after=` | Both | Everything new in all documents |
 
 - **The owner** has the cookie. Every request of theirs that changes something, sign-in included, needs
   an `Origin` header equal to `BASE_URL`, so that no other website can make it.
@@ -153,11 +154,59 @@ it `kept`, `changed` or `removed`. One whose text returned is among the `kept`.
 A comment may be written on an older version, and is carried to the latest in the same way. Only
 deleting the document deletes a comment.
 
+### Everything new
+
+This asks what has happened since the last time, and `$next` is the `next` of the answer before:
+
+```sh
+curl -H "Authorization: Bearer $token" "$site/api/v1/events?after=$next"
+```
+
+The answer is `{"events": […], "next": "…", "more": false}`, oldest event first. Ask once a minute.
+Store `next` after you have handled the events, so that a crash repeats some and loses none. If `more`
+is true, ask again at once: an answer holds up to 100 events, and fewer if they are over 1 MiB.
+
+- **To start,** leave `after` out for everything from the beginning, or send `after=now` for only a
+  `next`.
+- **Each event** has `seq`, `type`, `at`, `by` and `doc`. An agent does not see those it caused.
+- **410** means that the database was restored from a backup and `next` no longer holds. Start again
+  without `after`, and skip the comments whose ids you have handled.
+
+| `type` | What it also has |
+| --- | --- |
+| `published` | `version` |
+| `comment` | `comment`, and `thread` without its other comments |
+| `resolved`, `reopened` | `thread` |
+| `deleted` | Nothing, and its `doc` has only the `id`. The document's other events are gone |
+
+A reply to a resolved thread is a `comment` and then a `reopened`. `doc` and `thread` are as they stand
+when you ask, not as they were. `quote` and `text` are cut to 500 characters here, and
+`GET /threads/{id}` has more. Ignore types you do not know.
+
+## Backups
+
+```sh
+uv run arty backup arty-backup.db
+uv run arty restore arty-backup.db
+```
+
+Both need the same `DATA_DIR` as the server.
+
+**`arty backup FILE`** is safe while the server runs. Copying `arty.db` yourself is not. It checks the
+copy before it replaces an older `FILE`. The copy holds every document, so keep it as safe as the
+database.
+
+**`arty restore FILE`** needs the server stopped, and refuses if it is not. It checks the file, keeps
+the current database beside it as `arty.db.before-restore-<number>`, and makes agents start again with
+everything new. The password, sign-ins and tokens are those of the backup: **if you have changed the
+password or revoked a token since, do it again.**
+
 ## Upgrades
 
 The database is upgraded when the server starts, in one transaction. A copy from before the upgrade
-is kept beside it as `arty.db.before-<schema number>`. To go back, stop the server, put that copy in
-place of `arty.db` and run the old version. An old version refuses to open a newer database.
+is kept beside it as `arty.db.before-<schema number>`. To go back, stop the server, restore that copy
+with the old version's `arty restore` and run the old version. An old version refuses to open a newer
+database.
 
 ## Contributing
 

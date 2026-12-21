@@ -58,6 +58,12 @@ early one did. For that, the edits found when a version is published are stored 
 A known limit: when identical blocks are removed and restored in several versions, two of their threads
 can, in rare orders, end up on the same copy. Its text is the right one, and no comment is lost.
 
+## The feed
+
+Whatever changes a document or a thread adds a row to `events` with `events.record`, in the same
+transaction. Begin that transaction with `BEGIN IMMEDIATE`: the write lock is what keeps the numbers in
+the order in which others can see them, and a reader who has seen one number never looks below it.
+
 ## Adding a route
 
 Add it to `ROUTES` in `src/arty/app.py`, saying who may use it: `Who.OWNER` or `Who.BOTH`. The check

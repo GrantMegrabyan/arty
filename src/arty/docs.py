@@ -5,7 +5,7 @@ import unicodedata
 from http import HTTPStatus
 from typing import Any
 
-from arty import threads
+from arty import events, threads
 from arty.access import Caller, Refused, by, moment
 from arty.carry import find_edits
 from arty.render import blocks
@@ -78,6 +78,7 @@ def publish(
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (doc_id, latest + 1, title, markdown, *author.author, now, json.dumps(edits)),
         )
+        events.record(db, "published", now, author, doc_id, version=latest + 1)
     return latest + 1, latest == 0, moved
 
 
@@ -154,9 +155,13 @@ def list_versions(db: sqlite3.Connection, doc_id: str) -> list[dict[str, object]
     return [{"n": n, "title": title, "by": by(*author), "at": at} for n, title, at, *author in rows]
 
 
-def delete(db: sqlite3.Connection, doc_id: str) -> bool:
+def delete(db: sqlite3.Connection, doc_id: str, author: Caller) -> bool:
     with db:
         db.execute("BEGIN IMMEDIATE")
         threads.delete_all(db, doc_id)
         db.execute("DELETE FROM versions WHERE doc_id = ?", (doc_id,))
-        return db.execute("DELETE FROM docs WHERE id = ?", (doc_id,)).rowcount == 1
+        deleted = db.execute("DELETE FROM docs WHERE id = ?", (doc_id,)).rowcount == 1
+        if deleted:
+            events.delete_all(db, doc_id)
+            events.record(db, "deleted", moment(), author, doc_id)
+        return deleted

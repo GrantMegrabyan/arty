@@ -60,6 +60,7 @@ def test_who_may_do_what() -> None:
         "GET /threads/{id}": "BOTH",
         "POST /threads/{id}/comments": "BOTH",
         "PATCH /threads/{id}": "OWNER",
+        "GET /events": "BOTH",
     }
 
 

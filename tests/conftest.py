@@ -72,7 +72,7 @@ class Client:
             self.rows(f"SELECT * FROM {table}")
             for table in (
                 *("people", "sessions", "agents", "tokens"),
-                *("docs", "versions", "threads", "comments"),
+                *("docs", "versions", "threads", "comments", "events"),
             )
         ]
 
