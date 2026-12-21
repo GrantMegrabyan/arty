@@ -139,6 +139,10 @@ on has the rest.
 `html=1` each comment has its own `html`. The answer to an update has the ids of the threads whose text
 it `kept`, `changed` or `removed`. One whose text returned is among the `kept`.
 
+For a live discussion, `GET /docs/{id}?html=comments` omits the document's Markdown and HTML
+and includes rendered `html` on each comment. Both comment POSTs and the thread PATCH also
+accept `?html=1` to include rendered comments in the returned thread.
+
 A comment may be written on an older version, and is carried to the latest in the same way. Only
 deleting the document deletes a comment.
 
@@ -150,7 +154,7 @@ This asks what has happened since the last time, and `$next` is the `next` of th
 curl -H "Authorization: Bearer $token" "$site/api/v1/events?after=$next"
 ```
 
-The answer is `{"events": […], "next": "…", "more": false}`, oldest event first. Ask once a minute.
+The answer is `{"events": […], "next": "…", "more": false}`, oldest event first. Agents should ask once a minute.
 Store `next` after you have handled the events, so that a crash repeats some and loses none. If `more`
 is true, ask again at once: an answer holds up to 100 events, and fewer if they are over 1 MiB.
 

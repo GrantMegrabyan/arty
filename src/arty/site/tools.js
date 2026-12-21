@@ -79,6 +79,7 @@ export function tools(doc, change, remove) {
         help.append(el("div", "row", {m:"Switch view", t:"Change theme"}[key] || control.ariaLabel,
             el("kbd", "", key)))
     }
+    help.append(el("div", "row", "Send comment or reply", el("kbd", "", "⌘/Ctrl + Enter")))
     help.append(button("Close", () => help.close()))
     const extra = el("div", "extra", raw, download, theme, show, icon(remove, "delete", "Delete document"))
     const more = icon(button("", () => {

@@ -4,6 +4,13 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
+- Send comments and replies with Command-Enter or Ctrl-Enter. Posting, resolving and reopening
+  keep the discussion open. Retry a failed send with the same request id.
+- Open pages follow comments, thread counts and the document list. Choose when to read a new
+  version so it cannot move a passage while you read or type.
+
 ## 0.1.0
 
 The first release of arty.

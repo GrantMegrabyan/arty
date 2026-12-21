@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl
 
 from arty import access, db, docs, feed, threads
@@ -202,8 +202,8 @@ def valid_time(text: str) -> bool:
 
 def read_doc(call: Call) -> Answer:
     html = call.query.get("html", "0")
-    if html not in ("0", "1"):
-        raise bad_request("html must be 1 or 0.")
+    if html not in ("0", "1", "comments"):
+        raise bad_request("html must be 1, 0 or comments.")
     doc = docs.read(call.db, call.path["id"], call.query_number("version"))
     if doc is None:
         raise access.not_found("document")
@@ -217,11 +217,18 @@ def read_doc(call: Call) -> Answer:
         raise bad_request("format must be json, raw or download.")
     if html == "1":
         doc["html"] = render(doc["markdown"])
-        limits = Limits()
-        for thread in doc["threads"]:
-            for comment in thread["comments"]:
-                comment["html"] = render(comment["body"], limits)
+    elif html == "comments":
+        del doc["markdown"]
+    if html != "0":
+        render_comments(doc["threads"])
     return Answer(HTTPStatus.OK, call.with_url(doc))
+
+
+def render_comments(items: list[dict[str, Any]]) -> None:
+    limits = Limits()
+    for thread in items:
+        for comment in thread["comments"]:
+            comment["html"] = render(comment["body"], limits)
 
 
 def list_versions(call: Call) -> Answer:
@@ -242,6 +249,8 @@ def start_thread(call: Call) -> Answer:
     version = call.whole_number("version")
     line = None if call.body.get("line") is None else call.whole_number("line")
     thread = threads.start(call.db, call.path["id"], version, line, body, request_id, call.caller)
+    if call.query.get("html") == "1":
+        render_comments([thread])
     return Answer(HTTPStatus.CREATED, thread)
 
 
@@ -251,6 +260,8 @@ def read_thread(call: Call) -> Answer:
 
 def reply(call: Call) -> Answer:
     thread = threads.reply(call.db, call.path["id"], *call.comment(), call.caller)
+    if call.query.get("html") == "1":
+        render_comments([thread])
     return Answer(HTTPStatus.CREATED, thread)
 
 
@@ -258,7 +269,10 @@ def resolve(call: Call) -> Answer:
     resolved = call.body.get("resolved")
     if not isinstance(resolved, bool):
         raise invalid("resolved must be true or false.")
-    return Answer(HTTPStatus.OK, threads.resolve(call.db, call.path["id"], resolved, call.caller))
+    thread = threads.resolve(call.db, call.path["id"], resolved, call.caller)
+    if call.query.get("html") == "1":
+        render_comments([thread])
+    return Answer(HTTPStatus.OK, thread)
 
 
 def read_events(call: Call) -> Answer:

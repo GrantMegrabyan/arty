@@ -37,15 +37,25 @@ export function date(at, compact = false) {
     return time
 }
 
+let ended = false
+
 export async function api(path, method = "GET", data = {}) {
+    if (ended) throw Error("Sign-in ended.")
     const response = await fetch("/api/v1/" + path, {
-        method, cache: "no-store", redirect: "error",
+        method, signal: AbortSignal.timeout(20000), cache: "no-store", redirect: "error",
         headers: {"Content-Type": "application/json"},
         body: method === "GET" ? undefined : JSON.stringify(data)
     })
     if (response.status === 204) return
     if (response.status === 401 && path !== "session") {
-        signIn()
+        if (main.querySelector("nav, header")) {
+            if (ended) throw Error("Sign-in ended.")
+            ended = true
+            const notice = alertBox()
+            notice.classList.add("offline")
+            notice.append("Sign-in ended. Updates stopped. ", link("Sign in again", location.href))
+            main.append(notice)
+        } else signIn()
         throw Error("Please sign in.")
     }
     const result = await response.json().catch(() => null)
@@ -101,6 +111,44 @@ function signIn() {
         }, true)))
 }
 
+// Read the cursor before loading the page so a write during load is never missed.
+let cursor
+export function watch(error, refresh, id) {
+    let timer, running, again, delay = 2000
+    async function check() {
+        clearTimeout(timer)
+        if (document.hidden || ended) return
+        if (running) {
+            again = true
+            return
+        }
+        running = true
+        try {
+            const feed = await api("events?after=" + encodeURIComponent(cursor || "now"))
+            if (!cursor || feed.more || feed.events.some(e => !id || e.doc.id === id)) {
+                if (await refresh() === false) return
+            }
+            cursor = feed.next
+            again ||= feed.more
+            error.replaceChildren()
+            delay = 2000
+        } catch (e) {
+            // A restore invalidates the cursor. Resync the snapshot on recovery.
+            cursor = null
+            if (!ended) error.textContent = "Updates delayed. Retrying. " + e.message
+            delay = Math.min(30000, delay * 2)
+        } finally {
+            running = false
+            if (!ended && !document.hidden) timer = setTimeout(check, again ? 0 : delay)
+            again = false
+        }
+    }
+    document.addEventListener("visibilitychange", check)
+    window.addEventListener("focus", check)
+    window.addEventListener("online", check)
+    if (!document.hidden) timer = setTimeout(check, cursor ? delay : 0)
+}
+
 function library() {
     const input = el("input")
     input.type = "search"
@@ -110,34 +158,70 @@ function library() {
     input.value = params.get("q") || ""
     const search = el("form", "search", input, el("button", "", "Search"))
     const rows = el("div")
+    const empty = el("p", "empty", input.value ? "No matches. Try fewer words." : "No documents yet.")
+    empty.hidden = true
     const error = alertBox()
+    const update = el("div", "error")
+    update.role = "status"
+    update.classList.add("offline")
     const more = button("Load more", load)
-    main.append(el("h1", "", "Documents"), search, rows, error, more)
-    let before
-    async function load() {
-        await run(more, error, async () => {
+    main.append(el("h1", "", "Documents"), search, rows, empty, error, more, update)
+    let pages = 0, loading = false
+    async function refresh(count = pages) {
+        if (loading || !count) return false
+        loading = true
+        try {
             const query = new URLSearchParams({q: params.get("q") || ""})
-            if (before) query.set("before", before)
-            more.textContent = "Loading…"
-            const {docs, next} = await api("docs?" + query)
-            more.textContent = "Load more"
-            for (const d of docs) {
-                const row = link("", "/d/" + encodeURIComponent(d.id), "row")
-                const counts = el("span", "counts", d.open + " open")
-                if (d.waiting_for_you) counts.prepend(el("b", "waiting",
-                    d.waiting_for_you + " waiting"))
-                row.append(el("div", "", el("h2", "", d.title),
-                    el("div", "meta", author(d.by), date(d.updated_at))), counts)
-                rows.append(row)
+            const docs = []
+            let before
+            for (let i = 0; i < count; i++) {
+                if (before) query.set("before", before)
+                const result = await api("docs?" + query)
+                docs.push(...result.docs)
+                before = result.next
+                if (!before) break
             }
-            before = next
-            more.hidden = !next
-            if (!rows.childElementCount) rows.append(el("p", "empty",
-                input.value ? "No matches. Try fewer words." : "No documents yet."))
+            const existing = new Map([...rows.children].map(row => [row.id, row]))
+            let index = 0
+            for (const d of docs) {
+                const key = "doc-" + d.id
+                const row = existing.get(key) || link("", "/d/" + encodeURIComponent(d.id), "row")
+                row.id = key
+                existing.delete(key)
+                const {open, waiting_for_you:waiting, ...info} = d
+                if (row.info !== JSON.stringify(info)) {
+                    row.info = JSON.stringify(info)
+                    row.replaceChildren(el("div", "", el("h2", "", d.title),
+                        el("div", "meta", author(d.by), date(d.updated_at))), el("span", "counts"))
+                }
+                const counts = row.lastChild
+                if (counts.open !== open || counts.waiting !== waiting) {
+                    counts.open = open
+                    counts.waiting = waiting
+                    counts.replaceChildren(open + " open")
+                    if (waiting) counts.prepend(el("b", "waiting", waiting + " waiting"))
+                }
+                const at = rows.children[index++]
+                if (at !== row) rows.insertBefore(row, at || null)
+            }
+            for (const row of existing.values()) row.remove()
+            pages = count
+            empty.hidden = !!docs.length
+            more.hidden = !before
+        } finally {
+            loading = false
+        }
+    }
+    async function load() {
+        if (loading) return
+        await run(more, error, async () => {
+            more.textContent = "Loading…"
+            await refresh(pages + 1)
         })
-        if (error.textContent) more.textContent = "Retry"
+        more.textContent = error.textContent ? "Retry" : "Load more"
     }
     load()
+    watch(update, refresh)
 }
 
 async function settings(me) {
@@ -190,6 +274,13 @@ async function start() {
     const me = await api("me")
     if (me.kind !== "person") throw Error("Owner sign-in required.")
     const home = location.pathname === "/"
+    if (home || location.pathname.startsWith("/d/")) {
+        try {
+            cursor = (await api("events?after=now")).next
+        } catch {
+            if (main.querySelector(".login")) return
+        }
+    }
     main.replaceChildren(el("nav", "", home ? link("arty", "/", "logo") :
         link("‹  Documents", "/"), link("Settings", "/settings")))
     if (home) library()

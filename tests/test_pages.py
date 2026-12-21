@@ -49,15 +49,16 @@ def server(client: Client, agent: Api) -> Iterator[Server]:
 
 @pytest.fixture
 def visitor(browser: Browser, server: Server) -> Iterator[Page]:
-    page = browser.new_page(
+    context = browser.new_context(
         base_url=server.base, viewport={"width": 390, "height": 844}, has_touch=True
     )
+    page = context.new_page()
     page.set_default_timeout(3000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("**/*", server.serve)
     yield page
-    page.close()
+    context.close()
     assert not errors
     assert not server.outside
 
@@ -128,20 +129,20 @@ def test_threads(page: Page, server: Server) -> None:
     expect(page.locator(".notice")).to_be_visible()
     page.get_by_label("Next thread").click()
     page.get_by_text("Resolve", exact=True).click()
-    page.wait_for_event("load")
+    expect(page.get_by_text("Reopen", exact=True)).to_be_visible()
     assert ("PATCH", f"threads/{server.ids[5]}", {"resolved": True}) in server.calls
     expect(page.locator('[data-at="7"]')).to_have_count(0)
     page.get_by_label("Show resolved threads").click()
     page.locator('[data-at="7"]').click()
     page.get_by_text("Reopen").click()
-    page.wait_for_event("load")
+    expect(page.get_by_text("Resolve", exact=True)).to_be_visible()
     assert ("PATCH", f"threads/{server.ids[2]}", {"resolved": False}) in server.calls
     page.get_by_label("Close discussion").click()
     page.locator("footer .excerpt").last.click()
     expect(page.locator("aside a")).to_have_attribute("href", "?version=1")
     page.locator("textarea").fill("Still relevant")
     page.get_by_text("Reply", exact=True).click()
-    page.wait_for_event("load")
+    expect(page.locator("aside section").last).to_contain_text("Still relevant")
     assert any(path == f"threads/{server.ids[3]}/comments" for _, path, _ in server.calls)
 
 
@@ -158,7 +159,7 @@ def test_retry(page: Page, server: Server, selector: str) -> None:
     expect(page.get_by_role("alert").last).to_have_text("Try again shortly.")
     server.fail = ""
     page.get_by_text("Retry").tap()
-    page.wait_for_event("load")
+    expect(page.locator("aside section")).to_contain_text("My draft")
     first, second = [data for method, _, data in server.calls if method == "POST"]
     assert first == second and first["request_id"] and first["version"] == 2
     assert first["body"] == "My draft"
@@ -293,7 +294,7 @@ def test_draft_after_publish(page: Page, server: Server) -> None:
     expect(page.locator("textarea")).to_have_value("Earlier note")
     page.locator("textarea").fill("Edited")
     page.locator(".primary").click()
-    page.wait_for_event("load")
+    expect(page.locator("aside section")).to_contain_text("Edited")
     data = next(data for method, _, data in server.calls if method == "POST")
     assert data["version"] == 1 and data["line"] == 12 and data["body"] == "Edited"
 
@@ -329,7 +330,7 @@ def test_step_by_keyboard(page: Page) -> None:
 def test_refresh_with_fragment(page: Page, server: Server) -> None:
     page.goto("/d/river#part")
     page.locator(".mark").first.wait_for()
-    server.fail = "docs/river"
+    server.fail = "events"
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.get_by_text("Try again shortly.")).to_be_visible()
     server.fail = ""
@@ -545,3 +546,185 @@ def test_delete_error_at_passage(page: Page, server: Server, width: int) -> None
     page.once("dialog", lambda d: d.accept())
     page.get_by_label("Delete document").tap()
     expect(page.get_by_text("Try again shortly.").first).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_send_in_place(page: Page, server: Server, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/d/river")
+    page.locator('[data-line="40"]').click()
+    page.evaluate("window.initial = document.querySelector('article')")
+    y = page.evaluate("scrollY")
+    field = page.locator("textarea")
+    expect(page.locator(".submit")).to_contain_text("⌘/Ctrl + Enter")
+    field.fill("  ")
+    field.press("Control+Enter")
+    field.fill("One question")
+    field.dispatch_event("keydown", {"key": "Enter", "metaKey": True, "isComposing": True})
+    field.dispatch_event("keydown", {"key": "Enter", "ctrlKey": True, "repeat": True})
+    expect(field).to_be_editable()
+    assert not any(m == "POST" for m, _, _ in server.calls)
+
+    held: list[Route] = []
+    page.route("**/docs/river/threads?*", lambda route: held.append(route))
+    field.press("Meta+Enter")
+    expect(page.locator(".pending")).to_contain_text("Sending…One question")
+    field.press("Meta+Enter")
+    assert len(held) == 1
+    first = held[0]
+    assert first.fetch().status == 201
+    first.abort()
+    expect(page.locator(".composer .error")).to_be_visible()
+    expect(field).to_have_value("One question")
+    page.unroute("**/docs/river/threads?*")
+    field.press("Control+Enter")
+    expect(page.locator("aside section")).to_contain_text("One question")
+    assert [data for m, _, data in server.calls if m == "POST"] == [first.request.post_data_json]
+    expect(page.locator('[data-at="40"]')).to_have_text("2")
+    expect(field).to_be_focused()
+    field.fill("A reply")
+    field.press("Meta+Enter")
+    expect(page.locator("aside section").last).to_contain_text("A reply")
+    field.fill("Keep me")
+    for action, label in [("Resolve", "Reopen"), ("Reopen", "Resolve")]:
+        page.get_by_text(action, exact=True).click()
+        expect(page.get_by_text(label, exact=True)).to_be_focused()
+        expect(field).to_have_value("Keep me")
+    page.get_by_text("New thread").click()
+    expect(field).to_be_focused()
+    assert page.evaluate("scrollY") == y
+    assert page.evaluate("window.initial.isConnected")
+    page.keyboard.press("Escape")
+    page.keyboard.press("?")
+    expect(page.locator("dialog")).to_contain_text("⌘/Ctrl + Enter")
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_live_pages(page: Page, server: Server, owner: Api, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    library = page.context.new_page()
+    library.set_viewport_size({"width": width, "height": 844})
+    library.goto("/")
+    search = library.get_by_role("searchbox")
+    search.fill("unfinished")
+    page.goto("/d/river")
+    page.locator('[data-at="40"]').click()
+    field = page.locator("textarea")
+    field.fill("My draft")
+    field.evaluate("e => e.setSelectionRange(1, 4)")
+    y = page.evaluate("scrollY")
+    page.evaluate("window.first = document.querySelector('aside section')")
+    target = "/threads/" + server.ids[-1]
+    answer = "Both banks. <script>bad()</script>"
+    assert server.agent("POST", target + "/comments", dict(body=answer, request_id="a"))[0] == 201
+    assert server.agent.publish("birds", title="Birds")[0] == 201
+    expect(page.locator("aside section").last).to_contain_text(answer)
+    expect(page.locator("aside script")).to_have_count(0)
+    expect(library.get_by_text("Birds")).to_be_visible()
+    expect(library.locator(".waiting")).to_have_text("2 waiting")
+    expect(search).to_have_value("unfinished")
+    assert owner("PATCH", target, {"resolved": True})[0] == 200
+    assert server.agent.publish("river", "Introduction\n\n" + RIVER, 2, TITLE)[0] == 200
+    expect(page.locator('[data-at="40"]')).to_have_count(0)
+    expect(page.get_by_text("Reopen")).to_be_visible()
+    expect(page.get_by_text("Document updated", exact=False)).to_be_visible()
+    expect(library.locator(".waiting")).to_have_text("1 waiting")
+    expect(page.locator("select")).to_have_value("2")
+    expect(field).to_have_value("My draft")
+    expect(field).to_be_focused()
+    assert field.evaluate("e => [e.selectionStart, e.selectionEnd]") == [1, 4]
+    assert page.evaluate("window.first.isConnected")
+    assert page.evaluate("scrollY") == y
+    field.press("Control+Enter")
+    expect(page.locator('[data-at="40"]')).to_have_text("1")
+    expect(page.locator("aside section").last).to_contain_text("My draft")
+    library.close()
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_live_version(page: Page, server: Server, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("/d/river?view=source")
+    source = page.locator(".source span").last
+    source.evaluate("e => {scrollTo(0,500); getSelection().selectAllChildren(e)}")
+    position = page.evaluate("scrollY")
+    assert server.agent.publish("river", "Replacement", 2)[0] == 200
+    expect(page.get_by_text("Document updated", exact=False)).to_be_visible()
+    assert page.evaluate("scrollY") == position
+    assert "Listening at dawn" in page.evaluate("getSelection().toString()")
+    expect(source).to_be_visible()
+    page.locator("select").select_option("1")
+    expect(page.locator("select")).to_have_value("1")
+    assert server.agent.publish("river", "Another", 3)[0] == 200
+    expect(page.get_by_text("Document updated", exact=False)).to_be_visible()
+    expect(page.locator("select")).to_have_value("1")
+    expect(source).to_contain_text("five sites")
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_restart_and_sign_out(page: Page, client: Client, agent: Api, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    page.unroute("**/*")
+    with make_server("127.0.0.1", 0, client.app) as http:
+        base = f"http://localhost:{http.server_port}"
+        http.set_app(create_app(client.path, base))
+        thread = Thread(target=http.serve_forever, args=(0.02,))
+        thread.start()
+        try:
+            page.goto(base + "/d/river")
+            page.locator('[data-line="1"]').click()
+            page.locator("textarea").fill("Still here")
+        finally:
+            http.shutdown()
+            thread.join()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_text("Updates delayed", exact=False)).to_be_visible()
+    with make_server("127.0.0.1", http.server_port, create_app(client.path, base)) as restarted:
+        thread = Thread(target=restarted.serve_forever, args=(0.02,))
+        thread.start()
+        try:
+            data = dict(version=2, line=1, body="Another thread", request_id="new")
+            assert agent("POST", "/docs/river/threads", data)[0] == 201
+            expect(page.locator('[data-at="1"]')).to_have_text("2", timeout=8000)
+            expect(page.get_by_text("Updates delayed", exact=False)).to_have_count(0)
+            page.context.clear_cookies()
+            expect(page.get_by_text("Sign-in ended", exact=False)).to_be_visible()
+            expect(page.locator("textarea")).to_have_value("Still here")
+            assert (
+                page.evaluate("""async () => {
+                let calls = 0
+                window.fetch = () => calls++
+                window.dispatchEvent(new Event("focus"))
+                return calls
+            }""")
+                == 0
+            )
+        finally:
+            restarted.shutdown()
+            thread.join()
+
+
+@pytest.mark.parametrize("width", [390, 1360])
+def test_resume_long_discussion(page: Page, server: Server, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    target = "/threads/" + server.ids[0] + "/comments"
+    for i in range(18):
+        data = dict(body=f"Recording number {i}", request_id=f"recording-{i}")
+        assert server.agent("POST", target, data)[0] == 201
+    page.goto("/d/river")
+    page.locator('[data-at="1"]').click()
+    discussion = page.locator(".conversation")
+    discussion.evaluate("""e => {
+        e.scrollTop = 320
+        getSelection().selectAllChildren(e.querySelectorAll("section p")[5])
+        Object.defineProperty(document, "hidden", {value:true, configurable:true})
+        document.dispatchEvent(new Event("visibilitychange"))
+    }""")
+    assert server.agent("POST", target, dict(body="Final recording", request_id="final"))[0] == 201
+    page.evaluate("""() => {
+        delete document.hidden
+        document.dispatchEvent(new Event("visibilitychange"))
+    }""")
+    expect(discussion.locator("section").last).to_contain_text("Final recording")
+    assert discussion.evaluate("e => e.scrollTop") == 320
+    assert page.evaluate("getSelection().toString()") == "Recording number 4"

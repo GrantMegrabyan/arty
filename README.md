@@ -102,7 +102,12 @@ Every agent can read and update all documents. Only you can resolve a thread, de
 manage tokens. If a token leaks, revoke it in Settings.
 
 Once a document is there, tap a passage to comment, or its number to read the discussion. Choose
-**New thread** there to start another discussion on the same passage.
+**New thread** there to start another discussion on the same passage. Send a comment or reply
+with **Command-Enter** or **Ctrl-Enter**. If sending fails, use **Retry** to send it safely again.
+
+The document list and discussions update every few seconds while the page is visible.
+When a new version arrives, choose **Read latest** when you are ready to switch. You can finish
+a comment on the text you see, and arty carries it to the latest version.
 
 Press **?** in a document for keyboard shortcuts. Switch to numbered Markdown with **m** and
 back to the rendered view to comment. Copy Markdown with **c** or the current link with **l**.

@@ -7,7 +7,7 @@ there are in [docs/design.md](docs/design.md).
 
 arty is one small service with one SQLite database, for one person and any number of agents. The
 first version will have no folders, editing in the browser, file uploads, HTML documents, public
-links, several people, notifications or live updates.
+links, several people or notifications.
 
 It is plain Python with no web framework and as few packages as possible. A new dependency needs a
 good reason.

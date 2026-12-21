@@ -6,7 +6,7 @@ Coding agents write design documents, research and reports, and somebody has to 
 them one place, comfortable on a phone, where a comment on a paragraph gets an answer in the same thread.
 
 It is for one person and any number of agents. The first version leaves out folders, editing in the
-browser, file uploads, HTML documents, public links, several people, notifications, live updates, and
+browser, file uploads, HTML documents, public links, several people, notifications and
 editing or deleting a comment. If you share with a team or publish HTML, look at
 [Open Artifact](https://github.com/iBala/open-artifact) or [byagent](https://github.com/anup-a/byagent).
 [jot](https://github.com/badlogic/jot) is a small Markdown editor with comments.
@@ -87,6 +87,18 @@ Even your own agents quote web pages, so a document or a comment may hold anythi
   part of the cursor, and the agent is told to start again.
 - **Every write can be repeated.** Publishing the same text again changes nothing, and a comment carries
   an id chosen by the sender. An agent whose connection breaks can simply send again.
+
+## Live pages
+
+Visible tabs check the same feed every two seconds. Each request finishes promptly, leaving
+the fixed pool of HTTP workers free between checks. A tab checks again when it becomes visible,
+backs off after errors and stops on sign-out. It takes the cursor before loading the page,
+so a write during loading will still be seen.
+
+When a document changes, the page fetches its discussions without rendering the whole document.
+It keeps the passage and existing comments in place and adds new replies. A publication offers
+a link to the new version. Only the reader knows when it is safe to move on, particularly if
+a passage has been removed. Threads on new passages are available in that version.
 
 ## The image
 

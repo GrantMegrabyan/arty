@@ -1,5 +1,5 @@
 import {icon, tools} from "./tools.js"
-import {main, params, el, link, button, author, date, api, alertBox, run} from "./app.js"
+import {main, params, el, link, button, author, date, api, alertBox, run, watch} from "./app.js"
 
 // Only the renderer's HTML fields pass through here. Parse in an inert template,
 // then copy the Markdown vocabulary without styles, handlers, IDs or form controls.
@@ -50,6 +50,17 @@ function markdown(html, blocks = false) {
     return content
 }
 
+// Keep controls in place when their neighbours change.
+function reconcile(parent, children) {
+    const keep = new Set(children)
+    for (const node of [...parent.children]) {
+        if (!keep.has(node)) node.remove()
+    }
+    children.forEach((node, i) => {
+        if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null)
+    })
+}
+
 export async function reader(id) {
     const path = "docs/" + id
     const query = new URLSearchParams({html: "1"})
@@ -88,7 +99,7 @@ export async function reader(id) {
     const end = el("footer")
     const sheet = el("aside")
     sheet.hidden = true
-    const count = doc.threads.filter(t => !t.resolved).length
+    const count = el("span")
     const toggle = icon(button("", () => {
         toggle.ariaPressed = String(!resolved())
         if (!resolved() && current?.resolved) close()
@@ -98,7 +109,7 @@ export async function reader(id) {
     const resolved = () => toggle.ariaPressed === "true"
     const prev = icon(button("", () => step(-1)), "prev", "Previous thread")
     const next = icon(button("", () => step(1)), "next", "Next thread")
-    const bar = el("div", "bar", count + " open", prev, next, toggle)
+    const bar = el("div", "bar", count, prev, next, toggle)
     if (!old) bar.append(icon(button("", () => open(null)), "comment", "Comment"))
     const title = el("h1", "", doc.title)
     title.title = doc.title
@@ -187,6 +198,7 @@ export async function reader(id) {
         }
     }
     let current, selected, returnTo, visible, busy = false
+    let updateSheet, generation = 0
     function lineOf(t) {
         return old ? t.written_on.line : t.now.line
     }
@@ -204,8 +216,10 @@ export async function reader(id) {
         visible = doc.threads.filter(t => !t.resolved || resolved())
             .sort((a,b) => (lineOf(a) ?? Infinity) - (lineOf(b) ?? Infinity))
         prev.disabled = next.disabled = !visible.length
-        gutter.replaceChildren()
-        end.replaceChildren()
+        const label = doc.threads.filter(t => !t.resolved).length + " open"
+        if (count.textContent !== label) count.textContent = label
+        const marks = new Map([...gutter.children].map(m => [+m.dataset.at, m]))
+        const bubbles = [], footer = []
         const groups = new Map()
         for (const t of visible) {
             const line = lineOf(t)
@@ -215,22 +229,38 @@ export async function reader(id) {
         for (const [line, threads] of groups) {
             const block = blocks.get(line)
             if (!block) continue
-            const mark = button(String(threads.length), () => openThread(threads[0]), "mark")
-            mark.ariaLabel = threads.length + (threads.length === 1 ? " thread" : " threads") + " on line " + line
-            mark.dataset.at = line
-            gutter.append(mark)
+            const mark = marks.get(line) || button("", null, "mark")
+            mark.onclick = () => openThread(threads[0])
+            if (mark.textContent !== String(threads.length)) {
+                mark.textContent = threads.length
+                mark.ariaLabel = threads.length + (threads.length === 1 ? " thread" : " threads") +
+                    " on line " + line
+                mark.dataset.at = line
+            }
+            bubbles.push(mark)
         }
+        reconcile(gutter, bubbles)
+        const rows = new Map([...end.children].map(row => [row.key, row]))
         for (const removed of [false, true]) {
             const threads = visible.filter(t => !blocks.has(lineOf(t)) &&
                 (t.written_on.line !== null) === removed)
             if (!threads.length) continue
-            end.append(el("h2", "", removed ? "On text no longer here" : "On this document"))
+            const heading = rows.get(removed) || el("h2", "", removed ?
+                "On text no longer here" : "On this document")
+            heading.key = removed
+            footer.push(heading)
             for (const t of threads) {
-                const b = button(t.written_on.quote || t.comments[0].body, () => openThread(t), "excerpt")
-                end.append(el("div", "row", b, removed ? original(t) : "",
-                    el("span", "counts", t.comments.length + (t.comments.length === 1 ? " comment" : " comments"))))
+                const row = rows.get(t.id) || el("div", "row",
+                    button(t.written_on.quote || t.comments[0].body, () => openThread(t), "excerpt"),
+                    removed ? original(t) : "", el("span", "counts"))
+                row.key = t.id
+                const text = t.comments.length + (t.comments.length === 1 ? " comment" : " comments")
+                if (row.lastChild.textContent !== text) row.lastChild.textContent = text
+                footer.push(row)
             }
         }
+        reconcile(end, footer)
+        updateSheet?.()
         position()
     }
     function original(t) {
@@ -265,6 +295,7 @@ export async function reader(id) {
         sheet.hidden = true
         selected?.classList.remove("selected")
         main.classList.remove("reading")
+        updateSheet = null
         current = null
         returnTo?.focus({preventScroll:true})
     }
@@ -289,7 +320,7 @@ export async function reader(id) {
     }
     window.visualViewport.addEventListener("resize", fit)
 
-    function open(line, t, saved) {
+    function open(line, t, saved, keepPlace = false) {
         if (busy) return
         if (sheet.hidden) returnTo = blocks.get(line) || document.activeElement
         selected?.classList.remove("selected")
@@ -305,36 +336,55 @@ export async function reader(id) {
             line === null ? "Comment on document" : "Comment on passage"
         const header = el("div", "head", el("strong", "", heading), dismiss)
         sheet.replaceChildren(header, body)
-        const related = visible.filter(other => lineOf(other) === line && line !== null)
-        if (related.length > 1 || related.length && !t) {
-            const tabs = el("div", "tabs")
-            related.forEach((other,i) => tabs.append(button("Thread " + (i+1),
-                () => {
-                    openThread(other)
-                    sheet.querySelector(".active")?.focus({preventScroll:true})
-                }, t === other ? "active" : "")))
-            body.append(tabs)
-        }
+        const tabs = el("div", "tabs")
+        body.append(tabs)
         if (t) {
             if (!old && selected) header.insertBefore(button("New thread", () => {
                 if (busy) return
-                open(line)
-                sheet.querySelector("textarea").focus({preventScroll:true})
+                open(line, null, null, true)
             }), dismiss)
             if (!old && ["changed", "removed"].includes(t.now.state)) {
                 body.append(el("p", "notice", t.now.state === "changed" ?
                     "The text has changed since " : "Text removed since ", original(t)),
                     el("blockquote", "", t.written_on.quote))
             }
-            for (const c of t.comments) body.append(el("section", "",
-                el("div", "meta", author(c.by), date(c.at)), markdown(c.html)))
         } else if (selected) body.append(el("blockquote", "", selected.innerText))
-        if (!old) compose(line, t, header, saved)
+        const controls = !old && compose(line, t, header, saved, body)
+        const buttons = new Map()
+        let shown = 0
+        updateSheet = () => {
+            const related = visible.filter(other => lineOf(other) === line && line !== null)
+            const show = related.length > 1 || related.length && !related.includes(t)
+            reconcile(tabs, show ? related.map((other, i) => {
+                if (!buttons.has(other)) buttons.set(other, button("", () => {
+                    openThread(other)
+                    sheet.querySelector(".active")?.focus({preventScroll:true})
+                }, t === other ? "active" : ""))
+                const tab = buttons.get(other)
+                const label = "Thread " + (i+1)
+                if (tab.textContent !== label) tab.textContent = label
+                return tab
+            }) : [])
+            if (!t) return
+            const title = t.resolved ? "Resolved" : "Discussion"
+            if (header.firstChild.textContent !== title) header.firstChild.textContent = title
+            if (controls) controls()
+            while (shown < t.comments.length) {
+                const c = t.comments[shown++]
+                body.append(el("section", "", el("div", "meta", author(c.by), date(c.at)),
+                    markdown(c.html)))
+            }
+        }
+        updateSheet()
+        if (keepPlace) {
+            sheet.querySelector("textarea").focus({preventScroll:true})
+            return
+        }
         fit()
         dismiss.focus({preventScroll:true})
     }
 
-    function compose(line, t, header, saved) {
+    function compose(line, t, header, saved, body) {
         const target = t ? "threads/" + encodeURIComponent(t.id) : path
         const storage = saved || key + (t ? target : doc.version + ":" + line)
         const field = el("textarea")
@@ -360,43 +410,77 @@ export async function reader(id) {
             if (field.value) sessionStorage.setItem(storage, JSON.stringify(draft))
             else sessionStorage.removeItem(storage)
         }
+        field.onkeydown = e => {
+            if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing || e.keyCode === 229) return
+            e.preventDefault()
+            if (!e.repeat) post()
+        }
         async function change(control, action) {
             if (busy) return
-            busy = field.disabled = control.disabled = true
+            generation++
+            busy = field.readOnly = true
             warning.replaceChildren()
             try {
                 const result = await action()
-                restoreThread = result.resolved ? null : result.id
-                location.reload()
+                if (t) Object.assign(t, result, {now:t.now})
+                else {
+                    if (!saved) result.now = {line, state:"same"}
+                    const found = doc.threads.find(other => other.id === result.id)
+                    if (found) Object.assign(found, result)
+                    else doc.threads.push(result)
+                    busy = false
+                    open(lineOf(result), found || result, null, true)
+                }
+                markers()
+                if (control === send) body.scrollTop = body.scrollHeight
             } catch (e) {
                 warning.textContent = e.message
-                busy = field.disabled = control.disabled = false
                 if (control === send) send.textContent = "Retry"
+            } finally {
+                busy = field.readOnly = false
+                generation++
             }
         }
         function post() {
+            if (busy || !field.value.trim()) return
+            const pending = el("div", "pending", el("small", "", "Sending…"), draft.body)
+            pending.role = "status"
+            body.append(pending)
+            body.scrollTop = body.scrollHeight
             change(send, async () => {
-                const result = await api(target + (t ? "/comments" : "/threads"), "POST", draft)
-                sessionStorage.removeItem(storage)
-                return result
+                try {
+                    const result = await api(target + (t ? "/comments" : "/threads") + "?html=1", "POST", draft)
+                    sessionStorage.removeItem(storage)
+                    field.value = ""
+                    send.textContent = t ? "Reply" : "Comment"
+                    if (document.activeElement === send) field.focus({preventScroll:true})
+                    send.disabled = true
+                    return result
+                } finally {
+                    pending.remove()
+                }
             })
         }
+        const hint = el("span", "", "⌘/Ctrl + Enter")
+        sheet.append(el("div", "composer", warning, field, el("div", "submit", send, hint)))
         if (t) {
-            const resolve = button(t.resolved ? "Reopen" : "Resolve", () =>
-                change(resolve, () => api(target, "PATCH", {resolved:!t.resolved})))
+            const resolve = button("", () => change(resolve,
+                () => api(target + "?html=1", "PATCH", {resolved:!t.resolved})))
             header.insertBefore(resolve, header.lastChild)
+            return () => {
+                const label = t.resolved ? "Reopen" : "Resolve"
+                if (resolve.textContent !== label) resolve.textContent = label
+            }
         }
-        sheet.append(el("div", "composer", warning, field, send))
     }
 
     // The document arrives after load, too late for native scroll restoration.
     history.scrollRestoration = "manual"
     const place = "reading-place"
-    let restoreThread
     window.addEventListener("pagehide", () => {
         sessionStorage.setItem(place, JSON.stringify({
             url, source, y: scrollY, resolved: resolved(),
-            thread: busy ? restoreThread : sheet.hidden ? null : current?.id
+            thread: sheet.hidden ? null : current?.id
         }))
     })
     const saved = JSON.parse(sessionStorage.getItem(place) || "null")
@@ -414,19 +498,35 @@ export async function reader(id) {
     }
 
     const update = alertBox()
-    notices.append(update)
-    async function check() {
-        if (document.hidden || busy || !main.contains(article)) return
-        try {
-            const fresh = await api(url)
-            update.replaceChildren()
-            if (JSON.stringify(fresh) !== JSON.stringify(doc)) {
-                update.append(button("Document updated · Refresh", () => location.reload()))
-            }
-        } catch (e) {
-            update.textContent = e.message
+    const revision = alertBox()
+    notices.append(update, revision)
+    watch(update, async () => {
+        if (busy) return false
+        const started = generation
+        const fresh = await api(path + "?html=comments" + (old ? "&version=" + doc.version : ""))
+        // A slow read must never roll back a local write.
+        if (started !== generation) return false
+        if (fresh.latest > doc.latest && !revision.childElementCount) {
+            revision.append(button("Document updated · Read latest", () => {
+                if (busy) return
+                if (params.has("version")) location.assign(address())
+                else location.reload()
+            }))
         }
-    }
-    document.addEventListener("visibilitychange", check)
-    window.addEventListener("focus", check)
+        const known = new Map(doc.threads.map(t => [t.id, t]))
+        for (const thread of fresh.threads) {
+            const existing = known.get(thread.id)
+            // Positions in the latest text may refer to entirely different passages.
+            if (fresh.version !== doc.version) {
+                if (existing) thread.now = existing.now
+                else if (thread.written_on.version === doc.version) thread.now = {
+                    line:thread.written_on.line, state:"same"
+                }
+                else if (thread.written_on.line !== null) continue
+            }
+            if (existing) Object.assign(existing, thread)
+            else doc.threads.push(thread)
+        }
+        markers()
+    }, id)
 }
