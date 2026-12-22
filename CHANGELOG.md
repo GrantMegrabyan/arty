@@ -4,6 +4,10 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
+- Read in JetBrains Mono with blue accents, see notes beside their passages or below on phones, and find documents awaiting your reply first.
+
 ## 0.4.0
 
 - Give an agent access from the command line, without signing in: `arty token NAME` makes a token and

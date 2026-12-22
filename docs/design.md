@@ -113,6 +113,23 @@ tokens are kept in the database, as hashes.
 
 There is no package on PyPI, which would be a second channel to maintain.
 
+## Reading and replying
+
+The Folio layout gives the document a column of up to 684 pixels, about 76 characters
+at 15 pixels. On a phone the text is 14 pixels and fields use at least 16 pixels.
+From 1140 pixels wide, notes use a 320 pixel margin. They start beside their passage
+and move down to clear earlier discussions. In narrower windows each group follows
+its passage, including individual table rows. Long discussions scroll inside the open
+note. When the passage and note would be too far apart, the editor stays on screen.
+
+Documents awaiting an answer come first among the pages loaded so far. Within each
+group the server’s order is kept. Loading another page regroups the combined list.
+
+The three Latin subsets of JetBrains Mono 2.304 (regular, italic and bold) ship
+with their SIL Open Font License in `site/fonts`. Other characters fall back to
+system monospace fonts. Only rendered code blocks use ligatures. Font URLs are
+cached for a year, so change the filenames when replacing the files.
+
 ## Themes
 
 The blocking `site/theme.js` script chooses the theme before CSS loads. To add a fixed theme,
@@ -122,5 +139,5 @@ on shaded surfaces as well as the page background. Latte’s extra rules below t
 blocks show how to handle colours that only meet contrast on Base.
 
 We use the [Catppuccin palette](https://github.com/catppuccin/palette)
-with Mauve for actions and the [style guide](https://github.com/catppuccin/catppuccin/blob/main/docs/style-guide.md)
+with Blue for actions (slightly darker in Latte for contrast) and the [style guide](https://github.com/catppuccin/catppuccin/blob/main/docs/style-guide.md)
 as a starting point, with adjustments for contrast.

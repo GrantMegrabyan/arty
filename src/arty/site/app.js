@@ -167,7 +167,7 @@ function library() {
     const input = el("input")
     input.type = "search"
     input.name = "q"
-    input.placeholder = "Search titles and text"
+    input.placeholder = innerWidth < 500 ? "Search" : "Search titles and text"
     input.ariaLabel = "Search documents"
     input.value = params.get("q") || ""
     const search = el("form", "search", input, el("button", "", "Search"))
@@ -179,7 +179,13 @@ function library() {
     update.role = "status"
     update.classList.add("offline")
     const more = button("Load more", load)
-    main.append(el("h1", "", "Documents"), search, rows, empty, error, more, update)
+    main.querySelector("nav .logo").after(search)
+    const summary = el("span", "summary")
+    const foot = el("p", "foot")
+    const awaiting = el("h2", "group", "Awaiting you")
+    const rest = el("h2", "group", "Nothing for you to do")
+    main.append(el("div", "heading", el("h1", "", "Documents"), summary),
+        rows, empty, error, more, foot, update)
     let pages = 0, loading = false
     async function refresh(count = pages) {
         if (loading || !count) return false
@@ -196,7 +202,8 @@ function library() {
                 if (!before) break
             }
             const existing = new Map([...rows.children].map(row => [row.id, row]))
-            const ordered = []
+            const first = [], others = []
+            let total = 0
             for (const d of docs) {
                 const key = "doc-" + d.id
                 const row = existing.get(key) || link("", "/d/" + encodeURIComponent(d.id), "row")
@@ -205,18 +212,26 @@ function library() {
                 if (row.info !== JSON.stringify(info)) {
                     row.info = JSON.stringify(info)
                     row.replaceChildren(el("div", "", el("h2", "", d.title),
-                        el("div", "meta", author(d.by), date(d.updated_at))), el("span", "counts"))
+                        el("div", "meta", d.by.name, "· v" + d.version + " ·",
+                            date(d.updated_at, true))), el("span", "counts"))
                 }
                 const counts = row.lastChild
                 if (counts.open !== open || counts.waiting !== waiting) {
                     counts.open = open
                     counts.waiting = waiting
-                    counts.replaceChildren(open + " open")
+                    counts.replaceChildren(open ? open + " open" : "No open notes")
                     if (waiting) counts.prepend(el("b", "waiting", waiting + " waiting"))
                 }
-                ordered.push(row)
+                total += waiting
+                if (waiting) first.push(row)
+                else others.push(row)
             }
-            reconcile(rows, ordered)
+            reconcile(rows, [...(first.length ? [awaiting, ...first] : []),
+                ...(others.length ? [rest, ...others] : [])])
+            summary.textContent = total + (total === 1 ? " note awaits you" : " notes await you")
+            foot.textContent = docs.length ? docs.length +
+                (docs.length === 1 ? " document" : " documents") +
+                (before ? " loaded." : ", all shown.") + " The list updates while the page is open." : ""
             pages = count
             empty.hidden = !!docs.length
             more.hidden = !before

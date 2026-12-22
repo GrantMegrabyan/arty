@@ -55,7 +55,12 @@ export async function reader(id) {
     const query = new URLSearchParams({html: "1"})
     if (params.has("version")) query.set("version", params.get("version"))
     const url = path + "?" + query
-    const [doc, revisions] = await Promise.all([api(url), api(path + "/versions")])
+    // Settle the reading metrics before measuring notes or restoring scroll.
+    const [doc, revisions] = await Promise.all([
+        api(url), api(path + "/versions"),
+        document.fonts.load('15px "JetBrains Mono"').catch(() => {}),
+        document.fonts.load('bold 15px "JetBrains Mono"').catch(() => {})
+    ])
     const old = doc.version !== doc.latest
     document.title = doc.title + " · arty"
     const versions = el("select")
@@ -91,7 +96,7 @@ export async function reader(id) {
     const count = el("span")
     const toggle = icon(button("", () => {
         toggle.ariaPressed = String(!resolved())
-        if (!resolved() && current?.resolved) close()
+        if (current?.resolved) close()
         markers()
     }), "resolved", "Show resolved threads")
     toggle.ariaPressed = "false"
@@ -103,8 +108,18 @@ export async function reader(id) {
     const title = el("h1", "", doc.title)
     title.title = doc.title
     const actions = tools(doc, changeView, remove)
-    const header = el("header", "", icon(link("", "/"), "home", "Documents"), title,
-        el("div", "meta", author(doc.by), versions, date(doc.at, true)), bar, actions)
+    const view = actions.firstChild
+    const activeView = el("span", "view")
+    activeView.ariaCurrent = "true"
+    actions.insertBefore(activeView, view.nextSibling)
+    const back = icon(link("", "/"), "home", "Documents")
+    back.append(el("span", "", "Documents"))
+    const header = el("header", "", back, title, actions)
+    actions.insertBefore(versions, actions.querySelector(".extra"))
+    actions.insertBefore(bar, actions.querySelector(".extra"))
+    const totals = el("span")
+    const kicker = el("div", "meta kicker", author(doc.by),
+        "· version " + doc.version + " of " + doc.latest + " ·", date(doc.at), totals)
     const latest = link("Read the latest", address())
     const rendered = el("article", "", article, gutter)
     const plain = el("pre", "source")
@@ -115,12 +130,15 @@ export async function reader(id) {
     header.append(notices)
     if (old) main.append(el("p", "notice", "Older version · Read only. ", latest))
     const drafts = el("div")
-    main.append(drafts, rendered, plain, end, sheet)
+    main.append(drafts, kicker, rendered, plain, end, sheet)
     function display() {
-        icon(actions.firstChild, source ? "rendered" : "source",
+        icon(view, source ? "rendered" : "source",
             source ? "Show rendered document" : "Show Markdown source", "m")
+        view.append(el("span", "", source ? "Text" : "Markdown"))
+        activeView.textContent = source ? "Markdown" : "Text"
+        activeView.classList.toggle("second", source)
         latest.href = address()
-        rendered.hidden = bar.hidden = end.hidden = drafts.hidden = source
+        kicker.hidden = rendered.hidden = bar.hidden = end.hidden = drafts.hidden = source
         plain.hidden = !source
         if (source && !plain.childElementCount) {
             // Two text nodes instead of a DOM element for every line.
@@ -201,34 +219,120 @@ export async function reader(id) {
     function openThread(t) {
         open(lineOf(t), t)
     }
+    const margin = matchMedia("(min-width: 1140px)")
+    const notes = new Map()
+    const observer = new ResizeObserver(position)
+    observer.observe(article)
+    margin.addEventListener("change", () => {
+        const focused = document.activeElement
+        markers()
+        if (sheet.contains(focused)) focused.focus({preventScroll:true})
+        fit()
+    })
+
+    function preview(t) {
+        const last = t.comments.at(-1)
+        const waiting = !t.resolved && last.by.kind === "agent"
+        const status = t.resolved ? "Resolved" : waiting ? "Waiting for you" :
+            "Waiting for " + doc.by.name
+        const n = t.comments.length
+        const head = button("", () => openThread(t), "note-title")
+        head.append(el("span", "", status), el("span", "", n + (n === 1 ? " note" : " notes")))
+        const note = el("div", waiting ? "note await" : "note", head)
+        note.onclick = e => {
+            if (!e.target.closest("button, a, pre, .scroll") && getSelection().isCollapsed) openThread(t)
+        }
+        if (t.resolved) {
+            note.classList.add("resolved")
+            return note
+        }
+        if (!old && t.now.state === "changed") {
+            note.append(el("div", "change", "Text changed since ", original(t), ". It read:",
+                el("div", "snippet", t.written_on.quote)))
+        }
+        // Bound the preview even for a conversation with hundreds of replies.
+        for (const c of n > 3 ? [t.comments[0], ...t.comments.slice(-2)] : t.comments) {
+            const body = markdown(c.html)
+            body.classList.add("snippet")
+            // The full discussion contains the interactive copy, including any
+            // links and scrollable tables that would be clipped in this excerpt.
+            body.inert = true
+            const who = c.by.kind === "person" ? el("b", "", "You") : author(c.by)
+            note.append(el("div", "meta", who, "·", date(c.at, true)), body)
+        }
+        return note
+    }
+
+    function placeNotes(group, block) {
+        if (margin.matches) {
+            gutter.append(group)
+        } else if (block.matches("tr")) {
+            // A table row is a passage in its own right, even in a scrolling table.
+            const cell = el("td", "", group)
+            cell.colSpan = block.cells.length
+            block.after(el("tr", "note-row", cell))
+        } else if (block.matches("li")) block.append(group)
+        else block.after(group)
+    }
+
     function markers() {
         visible = doc.threads.filter(t => !t.resolved || resolved())
             .sort((a,b) => (lineOf(a) ?? Infinity) - (lineOf(b) ?? Infinity))
         prev.disabled = next.disabled = !visible.length
         const label = doc.threads.filter(t => !t.resolved).length + " open"
         if (count.textContent !== label) count.textContent = label
-        const marks = new Map([...gutter.children].map(m => [+m.dataset.at, m]))
-        const bubbles = [], footer = []
+        const waiting = visible.filter(t => !t.resolved && t.comments.at(-1).by.kind === "agent")
+        totals.replaceChildren("· " + label)
+        if (waiting.length) totals.append(el("b", "", ", " + waiting.length + " await you"))
+        const footer = []
         const groups = new Map()
         for (const t of visible) {
             const line = lineOf(t)
             if (!groups.has(line)) groups.set(line, [])
             groups.get(line).push(t)
         }
+        const activeLine = selected && !sheet.hidden ? Number(selected.dataset.line) : null
+        if (activeLine !== null && !groups.has(activeLine)) groups.set(activeLine, [])
+        for (const [line, group] of notes) {
+            if (groups.has(line) && group.wide === margin.matches) continue
+            observer.unobserve(group)
+            const container = group.closest(".note-row") || group
+            container.remove()
+            blocks.get(line).classList.remove("annotated")
+            notes.delete(line)
+        }
         for (const [line, threads] of groups) {
             const block = blocks.get(line)
             if (!block) continue
-            const mark = marks.get(line) || button("", null, "mark")
-            mark.onclick = () => openThread(threads[0])
-            if (mark.textContent !== String(threads.length)) {
-                mark.textContent = threads.length
-                mark.ariaLabel = threads.length + (threads.length === 1 ? " thread" : " threads") +
-                    " on line " + line
-                mark.dataset.at = line
+            let group = notes.get(line)
+            if (!group) {
+                group = el("div", "notes", el("div", "previews"))
+                group.wide = margin.matches
+                notes.set(line, group)
+                block.classList.add("annotated")
+                placeNotes(group, block)
+                observer.observe(group)
             }
-            bubbles.push(mark)
+            const previews = group.firstChild
+            if (!threads.length) {
+                previews.replaceChildren()
+                group.signature = null
+                continue
+            }
+            const mark = previews.firstChild || button("", null, "mark")
+            mark.onclick = () => openThread(threads[0])
+            mark.textContent = threads.length
+            mark.ariaLabel = threads.length + (threads.length === 1 ? " thread" : " threads") +
+                " on line " + line
+            mark.dataset.at = line
+            const signature = JSON.stringify(threads.map(t => [t.id, t.resolved, t.comments.length]))
+            if (group.signature !== signature) {
+                group.signature = signature
+                previews.replaceChildren(mark, ...threads.map(preview))
+            }
         }
-        reconcile(gutter, bubbles)
+        const parent = notes.get(activeLine) || main
+        if (sheet.parentNode !== parent) parent.append(sheet)
         const rows = new Map([...end.children].map(row => [row.key, row]))
         for (const removed of [false, true]) {
             const threads = visible.filter(t => !blocks.has(lineOf(t)) &&
@@ -260,20 +364,31 @@ export async function reader(id) {
     function position() {
         if (source) return
         let y = 0
-        const top = article.getBoundingClientRect().top
-        for (const mark of gutter.children) {
-            y = Math.max(y, blocks.get(+mark.dataset.at).getBoundingClientRect().top - top)
-            mark.style.top = y + "px"
-            y += mark.offsetHeight
+        if (margin.matches) {
+            const top = article.getBoundingClientRect().top
+            const positions = [...notes].map(([line, group]) => ({
+                group, height: group.offsetHeight,
+                start: blocks.get(line).getBoundingClientRect().top - top
+            }))
+            for (const {group, start, height} of positions.sort((a,b) => a.start - b.start)) {
+                y = Math.max(y, start + 4)
+                group.style.top = y + "px"
+                y += height + 14
+            }
         }
         end.style.marginTop = Math.max(32, y - article.offsetHeight) + "px"
     }
-    new ResizeObserver(position).observe(article)
     markers()
+
+    function passageText(block) {
+        const copy = block.cloneNode(true)
+        for (const group of copy.querySelectorAll(".notes, .note-row")) group.remove()
+        return copy.textContent
+    }
 
     function choose(event) {
         const block = event.target.closest("[data-line]")
-        if (!block || event.target.closest("a") || !getSelection().isCollapsed) return
+        if (!block || event.target.closest("a, .notes") || !getSelection().isCollapsed) return
         if (event.type === "keydown" && event.key !== "Enter") return
         if (event.type === "keydown") event.preventDefault()
         const line = Number(block.dataset.line)
@@ -287,7 +402,8 @@ export async function reader(id) {
         selected?.classList.remove("selected")
         main.classList.remove("reading")
         updateSheet = null
-        current = null
+        current = selected = null
+        markers()
         returnTo?.focus({preventScroll:true})
     }
     document.addEventListener("keydown", e => {
@@ -299,10 +415,29 @@ export async function reader(id) {
     function fit() {
         if (sheet.hidden) return
         const view = window.visualViewport
-        const narrow = matchMedia("(max-width: 1040px)").matches
-        sheet.style.height = narrow ? Math.round(view.height * (view.height < 500 ? .68 : .52)) + "px" : ""
-        sheet.style.bottom = narrow ? Math.max(0, innerHeight - view.height - view.offsetTop) + "px" : ""
+        const narrow = !margin.matches
+        // Crowded margins can push a note far below its passage. Pin the
+        // discussion while editing there or when a phone keyboard is up.
+        sheet.classList.remove("pinned")
         if (selected) {
+            const passage = selected.getBoundingClientRect()
+            const gap = sheet.getBoundingClientRect().top - passage.top
+            sheet.classList.toggle("pinned", view.height < 550 ||
+                gap > view.height * .45 || selected.matches("li"))
+        }
+        const inline = selected && !sheet.classList.contains("pinned")
+        const height = Math.round(view.height * (view.height < 500 ? .68 : .52))
+        sheet.style.height = narrow && !inline ? height + "px" : ""
+        sheet.style.bottom = narrow && !inline ? Math.max(0, innerHeight - view.height - view.offsetTop) + "px" : ""
+        if (selected) {
+            if (inline) {
+                position()
+                const start = selected.getBoundingClientRect().top
+                const bottom = sheet.getBoundingClientRect().bottom
+                const room = view.height - header.offsetHeight - 20
+                scrollBy(0, start - header.offsetHeight - 10 - Math.max(0, room - (bottom - start)) / 2)
+                return
+            }
             const space = narrow ? sheet.getBoundingClientRect().top : innerHeight
             const rect = selected.getBoundingClientRect()
             const top = header.offsetHeight
@@ -313,6 +448,7 @@ export async function reader(id) {
 
     function open(line, t, saved, keepPlace = false) {
         if (busy) return
+        if (!keepPlace) sheet.classList.remove("pinned")
         if (sheet.hidden) returnTo = blocks.get(line) || document.activeElement
         selected?.classList.remove("selected")
         current = t
@@ -341,7 +477,7 @@ export async function reader(id) {
                     "Written on " : "Text removed since ", original(t)),
                     el("blockquote", "", t.written_on.quote))
             }
-        } else if (selected) body.append(el("blockquote", "", selected.innerText))
+        } else if (selected) body.append(el("blockquote", "", passageText(selected)))
         const controls = !old && compose(line, t, header, saved, body)
         const buttons = new Map()
         let shown = 0
@@ -369,7 +505,7 @@ export async function reader(id) {
                     markdown(c.html)))
             }
         }
-        updateSheet()
+        markers()
         if (keepPlace) {
             sheet.querySelector("textarea").focus({preventScroll:true})
             return

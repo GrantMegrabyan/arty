@@ -2,7 +2,7 @@ import {el, link, button, main} from "./app.js"
 
 const paths = {
     palette: "M12 3a9 9 0 1 0 0 18c4 0-2-6 3-6h2c7 0 4-12-5-12ZM7 12h.5M10 8h.5M15 8h.5M17 11h.5",
-    home: "M3 11l9-8 9 8M5 10v11h5v-7h4v7h5V10",
+    home: "M15 5l-7 7 7 7",
     source: "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
     rendered: "M3 5h18v14H3zM7 9h10M7 12h10M7 15h5",
     copy: "M8 8h12v13H8zM4 16V3h12",

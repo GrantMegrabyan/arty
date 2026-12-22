@@ -229,11 +229,12 @@ def test_hostile(page: Page, server: Server) -> None:
     )
     page.goto("/d/bad")
     page.locator(".mark").first.click()
-    for selector in ["article", "aside section"]:
+    for selector in ["article", ".snippet", "aside section"]:
         expect(page.locator(selector)).to_contain_text("<script>")
-        expect(page.locator(selector + " a").filter(has_text="photo")).to_have_attribute(
-            "rel", "noopener noreferrer"
-        )
+        photos = page.locator(selector + " a").filter(has_text="photo")
+        expect(photos.first).to_have_attribute("rel", "noopener noreferrer")
+        for photo in photos.all():
+            expect(photo).to_have_attribute("rel", "noopener noreferrer")
     expect(page.locator("a[href^='javascript:']")).to_have_count(0)
     expect(page.locator("header h1")).to_have_text(attack)
     expect(page.locator("main script,[onerror],img[src]")).to_have_count(0)
@@ -777,6 +778,8 @@ def test_live_list_focus(
     page: Page, server: Server, owner: Api, width: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page.set_viewport_size({"width": width, "height": 844})
+    # Keep all three documents in the same group to exercise reordering by date.
+    assert owner("PATCH", "/threads/" + server.ids[1], {"resolved": True})[0] == 200
     monkeypatch.setattr("arty.docs.moment", lambda: "2099-01-01T00:00:00Z")
     assert server.agent.publish("birds", title="Birds")[0] == 201
     assert server.agent.publish("wind", title="Wind")[0] == 201
@@ -820,9 +823,9 @@ def test_first_thread_during_draft(page: Page, server: Server, owner: Api, width
 
 
 PAPERS = {
-    "automatic": "rgb(252, 251, 247)",
-    "light": "rgb(252, 251, 247)",
-    "dark": "rgb(25, 30, 32)",
+    "automatic": "rgb(253, 253, 252)",
+    "light": "rgb(253, 253, 252)",
+    "dark": "rgb(23, 23, 22)",
     "catppuccin": "rgb(239, 241, 245)",
     "latte": "rgb(239, 241, 245)",
     "frappe": "rgb(48, 52, 70)",
@@ -929,7 +932,7 @@ def test_theme_contrast(page: Page, server: Server) -> None:
         pairs = page.evaluate("""() => {
             const root = getComputedStyle(document.documentElement)
             const pairs = {}
-            for (const selector of ['article', 'header .author', 'header time', '.selected',
+            for (const selector of ['article', '.kicker .author', '.kicker time', '.selected',
                     'article a', 'aside a code', 'th', 'pre .k', '.notice', '.notice a',
                     '.mark', 'textarea',
                     '.composer .primary', '.submit span', '.icon', '.active']) {
@@ -955,3 +958,56 @@ def test_theme_contrast(page: Page, server: Server) -> None:
                 foreground,
                 background,
             )
+
+
+def test_awaiting_first(page: Page, server: Server, owner: Api) -> None:
+    assert server.agent.publish("wind", title="A" * 160)[0] == 201
+    page.reload()
+    expect(page.locator(".group")).to_have_text(["Awaiting you", "Nothing for you to do"])
+    expect(page.locator(".row").first).to_contain_text(TITLE)
+    expect(page.locator(".summary")).to_have_text("1 note awaits you")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert owner("PATCH", "/threads/" + server.ids[1], {"resolved": True})[0] == 200
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".group")).to_have_text(["Nothing for you to do"])
+    expect(page.locator(".summary")).to_have_text("0 notes await you")
+
+
+def test_margin_notes(page: Page) -> None:
+    page.set_viewport_size({"width": 1140, "height": 900})
+    page.goto("/d/river")
+    first = page.locator(".notes").first
+    expect(first).to_contain_text("Could we compare both banks?")
+    expect(first).to_have_css("width", "320px")
+    expect(page.locator("article")).to_have_css("width", "684px")
+    assert page.evaluate("""() => {
+        const nodes = [...document.querySelectorAll(".notes")].map(n=>n.getBoundingClientRect())
+        const block = document.querySelector("[data-line]").getBoundingClientRect()
+        return nodes.length > 10 && Math.abs(nodes[0].top - block.top) <= 5 &&
+            nodes.every((n,i) => n.left >= block.right && n.right <= innerWidth &&
+                (!i || n.top >= nodes[i-1].bottom))
+    }""")
+    page.set_viewport_size({"width": 1139, "height": 900})
+    expect(page.locator('[data-line="1"] + .notes')).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator(".note-title").first.press("Enter")
+    expect(page.locator('[data-line="1"] + .notes textarea')).to_have_css("font-size", "16px")
+    page.keyboard.press("Escape")
+    expect(page.locator("article pre code").first).to_have_css("font-variant-ligatures", "normal")
+    expect(page.locator("article")).to_have_css("font-variant-ligatures", "none")
+    assert page.evaluate("""document.fonts.check('15px "JetBrains Mono"')""")
+
+
+def test_table_note(page: Page, server: Server) -> None:
+    page.goto("/d/river")
+    row = page.locator("tbody tr[data-line]").first
+    row.press("Enter")
+    page.locator("textarea").fill("Just this row")
+    page.locator("textarea").press("Meta+Enter")
+    expect(page.locator(".note-row aside section")).to_contain_text("Just this row")
+    page.keyboard.press("Escape")
+    expect(page.locator(".note-row .snippet")).to_contain_text("Just this row")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert [data["line"] for m, _, data in server.calls if m == "POST"] == [
+        int(row.get_attribute("data-line") or "0")
+    ]
