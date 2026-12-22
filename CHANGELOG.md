@@ -4,6 +4,10 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
+- On phones, comments and replies grow as you type and keep the passage or latest message in view.
+
 ## 0.5.0
 
 There is nothing to do beyond the usual upgrade. The database stays the same.

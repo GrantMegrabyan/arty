@@ -1051,3 +1051,53 @@ def test_list_item_in_margin(page: Page, server: Server) -> None:
         const note = document.querySelector("aside").getBoundingClientRect()
         return note.left > text.right && Math.abs(note.top - text.top) <= 5
     }""")
+
+
+@pytest.mark.parametrize("width,height", [(390, 844), (375, 667)])
+def test_phone_composer(page: Page, width: int, height: int) -> None:
+    page.set_viewport_size(dict(width=width, height=height))
+    page.goto("/d/river")
+    page.locator('[data-line="44"]').tap()
+    field = page.get_by_role("textbox", name="Write a comment…")
+    expect(field).to_have_css("font-size", "16px")
+    expect(page.locator(".submit span")).to_be_hidden()
+    expect(page.locator(".selected")).to_be_in_viewport(ratio=1)
+    quote = page.locator("aside blockquote")
+    expect(quote).to_be_hidden()
+    field.focus()
+    page.set_viewport_size(dict(width=width, height=400))
+    expect(quote).to_be_in_viewport(ratio=1)
+    assert quote.evaluate("e => e.clientHeight === 3 * parseFloat(getComputedStyle(e).lineHeight)")
+    initial = field.evaluate("e => e.clientHeight")
+    field.fill("Another observation.\n" * 30)
+    assert field.evaluate("e => e.scrollHeight > e.clientHeight")
+    assert field.evaluate("e => e.clientHeight") > initial
+    for control in [field, page.locator(".submit button"), page.get_by_label("Close discussion")]:
+        expect(control).to_be_in_viewport(ratio=1)
+    field.fill("Short")
+    assert field.evaluate("e => e.clientHeight") == initial
+
+
+def test_panned_phone_reply(page: Page, server: Server) -> None:
+    for i in range(6):
+        data = dict(body=f"Another recording {i}", request_id=f"clip-{i}")
+        assert server.agent("POST", "/threads/" + server.ids[0] + "/comments", data)[0] == 201
+    page.goto("/d/river")
+    page.locator('[data-at="1"]').tap()
+    field = page.get_by_role("textbox", name="Write a reply…")
+    field.focus()
+    page.evaluate("""() => {
+        Object.defineProperty(visualViewport, "height", {value:400})
+        visualViewport.dispatchEvent(new Event("resize"))
+        Object.defineProperty(visualViewport, "offsetTop", {value:80})
+        visualViewport.dispatchEvent(new Event("scroll"))
+    }""")
+    initial = field.evaluate("e => e.clientHeight")
+    field.fill("More detail\n" * 20)
+    assert field.evaluate("e => e.clientHeight") > initial
+    expect(page.locator("aside section p").last).to_be_in_viewport(ratio=1)
+    assert page.locator("aside").evaluate("""e => {
+        const r = e.getBoundingClientRect()
+        return r.top >= 80 && r.bottom === 480 &&
+            e.querySelector(".submit").getBoundingClientRect().bottom <= r.bottom
+    }""")

@@ -471,3 +471,63 @@ header > a.icon { width: auto; text-decoration: none; font-size: 12px; flex: non
 .notes .submit { display: flex; flex-direction: row-reverse; justify-content: space-between;
     align-items: center; margin-top: 6px; gap: 8px }
 .notes .submit button { min-height: 28px }
+
+.head .line { display: none }
+@media (pointer: coarse) {
+    .submit span { display: none }
+}
+@media (max-width: 600px) {
+    .head .line { display: inline; color: var(--muted) }
+    .head button:last-child { min-width: 40px }
+    /* Let incoming threads use the title row without moving the draft. */
+    .tabs[data-passage] { position: absolute; inset: 3px 48px auto 12px }
+    .tabs[data-passage]:empty { display: none }
+    aside:has(.tabs[data-passage]:not(:empty)) .head strong { visibility: hidden }
+    aside:not(.compact) .passage { display: none }
+    .conversation:has(> .tabs:empty:only-child),
+    aside:not(.compact) .conversation:has(> .tabs + .passage:last-child) {
+        padding: 0; flex: none;
+    }
+    aside .composer { display: block; border: none; padding: 8px 0 }
+    aside .composer .submit {
+        display: flex; flex-direction: row-reverse; justify-content: space-between;
+        align-items: center; margin-top: 8px;
+    }
+    aside .composer .submit button { min-height: 40px }
+    .composer textarea {
+        height: var(--draft); resize: none; line-height: 1.4; padding: 8px;
+        min-height: calc(3lh + 18px); max-height: min(8lh + 18px, 25dvh);
+    }
+    .composer textarea:focus-visible { outline-offset: -2px }
+    aside:is(.pinned, .compact), .reader > aside {
+        /* Continue the paper behind translucent browser controls. */
+        &::after {
+            content: ""; position: absolute; inset: 100% -1px auto;
+            height: var(--underlay); background: var(--paper); pointer-events: none;
+        }
+    }
+    aside.compact {
+        height: calc(var(--visible) - clamp(0px, var(--visible) - 300px, 40px));
+        max-height: var(--visible); padding-inline: 16px;
+    }
+    .compact .passage {
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+        overflow: hidden; margin: 0; padding-left: 10px; font-size: 14px; line-height: 20px;
+    }
+    /* Reserve three whole lines plus padding, even at maximum draft height. */
+    .compact .conversation { flex: 1 0 72px; padding: 6px 0 }
+    .compact .conversation:has(section) {
+        flex-basis: clamp(48px, var(--visible) - 260px, 112px);
+    }
+    .compact .composer {
+        display: flex; flex-flow: column nowrap; align-items: stretch; min-height: 0;
+    }
+    .compact .composer textarea {
+        flex: 0 1 auto; min-height: calc(1lh + 18px); max-height: calc(10lh + 18px);
+        height: max(5lh + 18px, var(--draft));
+    }
+    .compact:has(section) .composer textarea { height: max(3lh + 18px, var(--draft)) }
+    .compact .composer .submit { margin: 0; flex: none }
+    .compact .error:empty { display: none }
+    .compact .error:not(:empty) { flex: none; padding: 0; max-height: 40px; overflow: auto }
+}

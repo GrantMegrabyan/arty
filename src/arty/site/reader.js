@@ -421,9 +421,32 @@ export async function reader(id) {
         }
     })
 
+    const phone = matchMedia("(max-width: 600px)")
+    const viewport = window.visualViewport
+    function dock() {
+        if (sheet.hidden || margin.matches || (selected && !sheet.classList.contains("pinned"))) return
+        // A software keyboard can pan the visual viewport without resizing it.
+        const inset = Math.max(0, innerHeight - viewport.height - viewport.offsetTop)
+        sheet.style.bottom = inset + "px"
+        sheet.style.setProperty("--underlay", inset + "px")
+    }
+
+    function atBottom(body) {
+        return body.scrollHeight - body.scrollTop <= body.clientHeight + 1
+    }
+
+    function grow(field) {
+        if (!field || !phone.matches) return
+        const scroll = field.scrollTop
+        field.style.setProperty("--draft", "0px")
+        field.style.setProperty("--draft", field.scrollHeight + 2 + "px")
+        field.scrollTop = scroll
+    }
+
     function fit() {
         if (sheet.hidden) return
-        const view = window.visualViewport
+        const body = sheet.querySelector(".conversation")
+        const atEnd = atBottom(body)
         const narrow = !margin.matches
         // Crowded margins can push a note far below its passage. Pin the
         // discussion while editing there or when a phone keyboard is up.
@@ -431,19 +454,26 @@ export async function reader(id) {
         if (selected) {
             const passage = selected.getBoundingClientRect()
             const gap = sheet.getBoundingClientRect().top - passage.top
-            sheet.classList.toggle("pinned", view.height < 550 ||
-                gap > view.height * .45 || (narrow && selected.matches("li")))
+            sheet.classList.toggle("pinned", viewport.height < 550 ||
+                gap > viewport.height * .45 || (narrow && selected.matches("li")))
         }
+        const height = Math.round(viewport.height * (viewport.height < 500 ? .68 : .52))
+        const compact = phone.matches && (viewport.height < 550 || innerHeight - viewport.height > 150)
+        if (compact && selected) sheet.classList.add("pinned")
         const inline = selected && !sheet.classList.contains("pinned")
-        const height = Math.round(view.height * (view.height < 500 ? .68 : .52))
-        sheet.style.height = narrow && !inline ? height + "px" : ""
-        sheet.style.bottom = narrow && !inline ? Math.max(0, innerHeight - view.height - view.offsetTop) + "px" : ""
+        sheet.classList.toggle("compact", compact)
+        sheet.style.height = !compact && narrow && !inline ? height + "px" : ""
+        sheet.style.setProperty("--visible", viewport.height + "px")
+        sheet.style.bottom = ""
+        dock()
+        grow(sheet.querySelector("textarea"))
+        if (phone.matches && atEnd && current) body.scrollTop = body.scrollHeight
         if (selected) {
             if (inline) {
                 position()
                 const start = selected.getBoundingClientRect().top
                 const bottom = sheet.getBoundingClientRect().bottom
-                const room = view.height - header.offsetHeight - 20
+                const room = viewport.height - header.offsetHeight - 20
                 scrollBy(0, start - header.offsetHeight - 10 - Math.max(0, room - (bottom - start)) / 2)
                 return
             }
@@ -453,7 +483,8 @@ export async function reader(id) {
             scrollBy(0, rect.top - Math.max(top + 6, (space - rect.height + top) / 2))
         }
     }
-    window.visualViewport.addEventListener("resize", fit)
+    viewport.addEventListener("resize", fit)
+    viewport.addEventListener("scroll", dock)
 
     function open(line, t, saved, keepPlace = false) {
         if (busy) return
@@ -473,7 +504,10 @@ export async function reader(id) {
         const header = el("div", "head", el("strong", "", heading), dismiss)
         sheet.replaceChildren(header, body)
         const tabs = el("div", "tabs")
-        if (!t && selected) tabs.dataset.passage = "Line " + line
+        if (!t && selected) {
+            tabs.dataset.passage = "Line " + line
+            header.firstChild.append(el("span", "line", " · Line " + line))
+        }
         body.append(tabs)
         if (t) {
             if (!old && selected) header.insertBefore(button("New thread", () => {
@@ -486,7 +520,7 @@ export async function reader(id) {
                     "Written on " : "Text removed since ", original(t)),
                     el("blockquote", "", t.written_on.quote))
             }
-        } else if (selected) body.append(el("blockquote", "", passageText(selected)))
+        } else if (selected) body.append(el("blockquote", "passage", passageText(selected)))
         const controls = !old && compose(line, t, header, saved, body)
         const buttons = new Map()
         let shown = 0
@@ -516,10 +550,13 @@ export async function reader(id) {
         }
         markers()
         if (keepPlace) {
+            grow(sheet.querySelector("textarea"))
+            if (phone.matches && t) body.scrollTop = body.scrollHeight
             sheet.querySelector("textarea").focus({preventScroll:true})
             return
         }
         fit()
+        if (phone.matches && t) body.scrollTop = body.scrollHeight
         dismiss.focus({preventScroll:true})
     }
 
@@ -530,6 +567,7 @@ export async function reader(id) {
         field.placeholder = t ? "Write a reply…" : "Write a comment…"
         field.ariaLabel = field.placeholder
         field.rows = 2
+        field.autocomplete = "off"
         const warning = alertBox()
         const send = button(t ? "Reply" : "Comment", post, "primary")
         let draft = JSON.parse(sessionStorage.getItem(storage) || "null")
@@ -540,6 +578,9 @@ export async function reader(id) {
         field.value = draft?.body || ""
         send.disabled = !field.value.trim()
         field.oninput = () => {
+            const follow = phone.matches && t && atBottom(body)
+            grow(field)
+            if (follow) body.scrollTop = body.scrollHeight
             draft = {...draft, body:field.value, request_id:crypto.randomUUID()}
             if (!t) {
                 draft.version ??= doc.version
@@ -594,6 +635,7 @@ export async function reader(id) {
                     const result = await api(target + (t ? "/comments" : "/threads") + "?html=1", "POST", draft)
                     sessionStorage.removeItem(storage)
                     field.value = ""
+                    grow(field)
                     send.textContent = t ? "Reply" : "Comment"
                     if (document.activeElement === send) field.focus({preventScroll:true})
                     send.disabled = true
