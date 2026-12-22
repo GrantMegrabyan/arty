@@ -1101,3 +1101,32 @@ def test_panned_phone_reply(page: Page, server: Server) -> None:
         return r.top >= 80 && r.bottom === 480 &&
             e.querySelector(".submit").getBoundingClientRect().bottom <= r.bottom
     }""")
+    data = dict(body="One more clip", request_id="extra")
+    assert server.agent("POST", "/threads/" + server.ids[0] + "/comments", data)[0] == 201
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    latest = page.locator("aside section p").last
+    expect(latest).to_have_text("One more clip")
+    expect(latest).to_be_in_viewport(ratio=1)
+    expect(field).to_be_focused()
+
+
+@pytest.mark.parametrize("target", ["document", "list"])
+def test_phone_standalone_comment(page: Page, target: str) -> None:
+    page.goto("/d/river")
+    if target == "document":
+        page.locator(".bar").get_by_role("button", name="Comment").tap()
+    else:
+        page.locator("article li").first.press("Enter")
+    field = page.get_by_role("textbox", name="Write a comment…")
+    field.focus()
+    for height in (844, 667, 400):
+        page.set_viewport_size(dict(width=390, height=height))
+        if height == 400:
+            expect(page.locator("aside.compact")).to_be_visible()
+        for draft in ("Short", "Another observation.\n" * 30):
+            field.fill(draft)
+            expect(page.locator(".submit button")).to_be_in_viewport(ratio=1)
+            assert page.locator("aside").evaluate("""panel => {
+                const send = panel.querySelector(".submit button").getBoundingClientRect()
+                return panel.getBoundingClientRect().bottom - send.bottom < 12
+            }""")

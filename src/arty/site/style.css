@@ -286,7 +286,7 @@ aside { position: fixed; z-index: 4; background: var(--paper); padding: 0 12px;
 .composer textarea { flex: 1; resize: vertical; max-height: 25vh }
 .reading { padding-bottom: 65vh }
 @media (max-width: 1139px) {
-    aside { inset: auto 0 0; width: 100%; border-radius: 4px 4px 0 0; padding-bottom: env(safe-area-inset-bottom) }
+    aside { height: var(--panel-height); inset: auto 0 0; width: 100%; border-radius: 4px 4px 0 0; padding-bottom: env(safe-area-inset-bottom) }
 }
 @media (max-width: 960px) {
     header { flex-wrap: wrap; padding: 0 6px; gap: 0 }
@@ -488,6 +488,7 @@ header > a.icon { width: auto; text-decoration: none; font-size: 12px; flex: non
     aside:not(.compact) .conversation:has(> .tabs + .passage:last-child) {
         padding: 0; flex: none;
     }
+    aside:not(.compact):has(.conversation > .tabs:only-child, .passage) { height: auto }
     aside .composer { display: block; border: none; padding: 8px 0 }
     aside .composer .submit {
         display: flex; flex-direction: row-reverse; justify-content: space-between;
@@ -527,6 +528,9 @@ header > a.icon { width: auto; text-decoration: none; font-size: 12px; flex: non
         height: max(5lh + 18px, var(--draft));
     }
     .compact:has(section) .composer textarea { height: max(3lh + 18px, var(--draft)) }
+    /* With no passage or messages, give the whole panel to the document draft. */
+    .compact:has(.tabs:only-child) .composer { flex: 1 }
+    .compact:has(.tabs:only-child) textarea { flex: 1; max-height: none }
     .compact .composer .submit { margin: 0; flex: none }
     .compact .error:empty { display: none }
     .compact .error:not(:empty) { flex: none; padding: 0; max-height: 40px; overflow: auto }

@@ -462,7 +462,7 @@ export async function reader(id) {
         if (compact && selected) sheet.classList.add("pinned")
         const inline = selected && !sheet.classList.contains("pinned")
         sheet.classList.toggle("compact", compact)
-        sheet.style.height = !compact && narrow && !inline ? height + "px" : ""
+        sheet.style.setProperty("--panel-height", narrow && !inline ? height + "px" : "auto")
         sheet.style.setProperty("--visible", viewport.height + "px")
         sheet.style.bottom = ""
         dock()
@@ -542,11 +542,13 @@ export async function reader(id) {
             const title = t.resolved ? "Resolved" : "Discussion"
             if (header.firstChild.textContent !== title) header.firstChild.textContent = title
             if (controls) controls()
+            const follow = phone.matches && shown < t.comments.length && atBottom(body)
             while (shown < t.comments.length) {
                 const c = t.comments[shown++]
                 body.append(el("section", "", el("div", "meta", author(c.by), date(c.at)),
                     markdown(c.html)))
             }
+            if (follow) body.scrollTop = body.scrollHeight
         }
         markers()
         if (keepPlace) {
