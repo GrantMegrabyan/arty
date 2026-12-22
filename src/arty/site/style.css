@@ -113,7 +113,7 @@ SOFTWARE.
 }
 /* Latte's Mauve and Red need Base behind them for small text. */
 :root[data-theme=latte] {
-    & :is(.waiting, .notice, header .revision, .search button, .selected a, .notice a, th a, code a) {
+    & :is(.waiting, .notice, header .revision, .search button, .selected a, .notice a, th a, a code) {
         color: var(--ink);
     }
     & pre:not(.source), & pre code { background: var(--paper) }

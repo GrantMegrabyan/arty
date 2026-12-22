@@ -908,7 +908,7 @@ def test_theme_in_discussion(page: Page) -> None:
     other.close()
 
 
-def test_theme_contrast(page: Page) -> None:
+def test_theme_contrast(page: Page, server: Server) -> None:
     def luminance(rgb: str) -> float:
         def linear(channel: str) -> float:
             value = int(channel) / 255
@@ -917,6 +917,9 @@ def test_theme_contrast(page: Page) -> None:
         red, green, blue = map(linear, rgb.removeprefix("rgb(").removesuffix(")").split(","))
         return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 
+    path = "/threads/" + server.ids[1] + "/comments"
+    reply = dict(body="See [`sample`](/settings)", request_id="example")
+    assert server.agent("POST", path, reply)[0] == 201
     page.set_viewport_size({"width": 1360, "height": 844})
     page.goto("/d/river")
     page.locator('[data-at="5"]').click()
@@ -927,7 +930,8 @@ def test_theme_contrast(page: Page) -> None:
             const root = getComputedStyle(document.documentElement)
             const pairs = {}
             for (const selector of ['article', 'header .author', 'header time', '.selected',
-                    'article a', 'th', 'pre .k', '.notice', '.notice a', '.mark', 'textarea',
+                    'article a', 'aside a code', 'th', 'pre .k', '.notice', '.notice a',
+                    '.mark', 'textarea',
                     '.composer .primary', '.submit span', '.icon', '.active']) {
                 let node = document.querySelector(selector)
                 const color = getComputedStyle(node).color

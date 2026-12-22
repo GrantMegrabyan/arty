@@ -116,6 +116,9 @@ There is no package on PyPI, which would be a second channel to maintain.
 The blocking `site/theme.js` script chooses the theme before CSS loads. To add a fixed theme,
 add its key and label to `choices`, then copy a flavour block in `site/style.css`. Use the
 same key in `data-theme`, set `color-scheme` and fill in the colour properties. Check text
-on shaded surfaces as well as the page background. The [Catppuccin palette](https://github.com/catppuccin/palette)
-uses Mauve for actions and the [style guide](https://github.com/catppuccin/catppuccin/blob/main/docs/style-guide.md)
+on shaded surfaces as well as the page background. Latte’s extra rules below the palette
+blocks show how to handle colours that only meet contrast on Base.
+
+We use the [Catppuccin palette](https://github.com/catppuccin/palette)
+with Mauve for actions and the [style guide](https://github.com/catppuccin/catppuccin/blob/main/docs/style-guide.md)
 as a starting point, with adjustments for contrast.
