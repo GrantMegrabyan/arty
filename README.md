@@ -97,19 +97,22 @@ These are environment variables. In `compose.yml` all but `BASE_URL` are set for
 One line makes a token for the agent `builder` and puts it in a file, without showing it:
 
 ```sh
-(umask 077; docker compose exec -T app arty token builder > builder.token)
+(umask 077; set -C; docker compose exec -T app arty token builder > ~/builder.token)
 ```
 
 Without Docker, with the same `DATA_DIR` as the server:
 
 ```sh
-(umask 077; arty token builder > builder.token)
+(umask 077; set -C; arty token builder > ~/builder.token)
 ```
 
-It works at once, and nobody has to sign in, so a script or an agent on that machine can do it too. You
-can also create a token in Settings. Give it to your agent, together with the address of your server and
-[docs/agents.md](docs/agents.md), which tells it how to publish, look for comments and answer. The whole
-API is in [docs/api.md](docs/api.md).
+`set -C` keeps a file that is already there, and then no token is made. If the command fails, it leaves an
+empty file: delete that before you try again.
+
+The token works at once, and nobody has to sign in, so a script or an agent on that machine can do it
+too. You can also create a token in Settings. Give it to your agent, together with the address of your
+server and [docs/agents.md](docs/agents.md), which tells it how to publish, look for comments and answer.
+The whole API is in [docs/api.md](docs/api.md).
 
 Every agent can read and update all documents. Only you can resolve a thread or delete a document, and
 over the network only you can manage tokens. If a token leaks, revoke it in Settings or with these
