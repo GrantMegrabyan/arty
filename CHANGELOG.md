@@ -4,7 +4,7 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
-## Unreleased
+## 0.3.0
 
 - Choose a theme on any page, including all four Catppuccin flavours and a Catppuccin
   option that follows the system. Open tabs share the choice.
