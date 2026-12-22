@@ -420,6 +420,8 @@ tr.annotated { box-shadow: inset 0 -2px var(--accent) }
 }
 @media (max-width: 1139px) {
     .notes { margin: 6px 0 16px; border-left: 2px solid var(--accent); padding-left: 12px }
+    /* The sticky cell creates a stacking context around the pinned editor. */
+    .note-row .notes:has(aside.pinned) { z-index: 4 }
     .note-row .notes { position: sticky; left: 0; width: min(684px, 100vw - 40px) }
 }
 nav a { flex: none; color: var(--muted) }

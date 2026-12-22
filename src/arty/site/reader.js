@@ -237,6 +237,7 @@ export async function reader(id) {
             "Waiting for " + doc.by.name
         const n = t.comments.length
         const head = button("", () => openThread(t), "note-title")
+        head.dataset.thread = t.id
         head.append(el("span", "", status), el("span", "", n + (n === 1 ? " note" : " notes")))
         const note = el("div", waiting ? "note await" : "note", head)
         note.onclick = e => {
@@ -328,7 +329,15 @@ export async function reader(id) {
             const signature = JSON.stringify(threads.map(t => [t.id, t.resolved, t.comments.length]))
             if (group.signature !== signature) {
                 group.signature = signature
-                previews.replaceChildren(mark, ...threads.map(preview))
+                const focused = document.activeElement
+                const id = previews.contains(focused) && focused.dataset.thread
+                const items = threads.map(preview)
+                reconcile(previews, [mark, ...items])
+                if (id) {
+                    const replacement = items.find(item => item.firstChild.dataset.thread === id)
+                    const target = replacement?.firstChild || mark
+                    target.focus({preventScroll:true})
+                }
             }
         }
         const parent = notes.get(activeLine) || main
@@ -423,7 +432,7 @@ export async function reader(id) {
             const passage = selected.getBoundingClientRect()
             const gap = sheet.getBoundingClientRect().top - passage.top
             sheet.classList.toggle("pinned", view.height < 550 ||
-                gap > view.height * .45 || selected.matches("li"))
+                gap > view.height * .45 || (narrow && selected.matches("li")))
         }
         const inline = selected && !sheet.classList.contains("pinned")
         const height = Math.round(view.height * (view.height < 500 ? .68 : .52))

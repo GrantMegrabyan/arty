@@ -1002,7 +1002,17 @@ def test_table_note(page: Page, server: Server) -> None:
     page.goto("/d/river")
     row = page.locator("tbody tr[data-line]").first
     row.press("Enter")
-    page.locator("textarea").fill("Just this row")
+    field = page.locator("textarea")
+    field.fill("Just this row")
+    page.set_viewport_size({"width": 390, "height": 480})
+    expect(page.locator("aside.pinned")).to_be_visible()
+    assert page.locator("aside").evaluate("""panel => {
+        const r = panel.getBoundingClientRect()
+        for (let y = r.top + 8; y < r.bottom - 8; y += 16)
+            for (let x = r.left + 8; x < r.right - 8; x += 16)
+                if (!panel.contains(document.elementFromPoint(x, y))) return false
+        return true
+    }""")
     page.locator("textarea").press("Meta+Enter")
     expect(page.locator(".note-row aside section")).to_contain_text("Just this row")
     page.keyboard.press("Escape")
@@ -1011,3 +1021,33 @@ def test_table_note(page: Page, server: Server) -> None:
     assert [data["line"] for m, _, data in server.calls if m == "POST"] == [
         int(row.get_attribute("data-line") or "0")
     ]
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_live_note_focus(page: Page, server: Server, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto("/d/river")
+    target = "/threads/" + server.ids[0] + "/comments"
+    for selector in [".mark", ".note-title"]:
+        control = page.locator(selector).first
+        control.focus()
+        answer = "Update for " + selector
+        data = dict(body=answer, request_id=selector)
+        assert server.agent("POST", target, data)[0] == 201
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(page.locator(".notes").first).to_contain_text(answer)
+        expect(control).to_be_focused()
+
+
+def test_list_item_in_margin(page: Page, server: Server) -> None:
+    assert server.agent.publish("walk", "# Walk\n\n- Start here")[0] == 201
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto("/d/walk")
+    item = page.locator("li")
+    item.press("Enter")
+    expect(page.locator("aside")).to_be_visible()
+    assert item.evaluate("""item => {
+        const text = item.getBoundingClientRect()
+        const note = document.querySelector("aside").getBoundingClientRect()
+        return note.left > text.right && Math.abs(note.top - text.top) <= 5
+    }""")

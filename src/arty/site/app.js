@@ -212,7 +212,7 @@ function library() {
                 if (row.info !== JSON.stringify(info)) {
                     row.info = JSON.stringify(info)
                     row.replaceChildren(el("div", "", el("h2", "", d.title),
-                        el("div", "meta", d.by.name, "· v" + d.version + " ·",
+                        el("div", "meta", d.by.name, " · v" + d.version + " ·",
                             date(d.updated_at, true))), el("span", "counts"))
                 }
                 const counts = row.lastChild
