@@ -29,10 +29,15 @@ MAX_LIST = 200
 MAX_QUERY = 200
 POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    "font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; "
+    "frame-ancestors 'none'"
 )
 SITE = Path(__file__).with_name("site")
 ASSETS = {
+    **{
+        f"/site/fonts/{name}": (f"fonts/{name}", "font/woff2")
+        for name in ("jbm-2.304-regular.woff2", "jbm-2.304-italic.woff2", "jbm-2.304-bold.woff2")
+    },
     "/site/theme.js": ("theme.js", "text/javascript"),
     "/site/tools.js": ("tools.js", "text/javascript"),
     "/site/app.js": ("app.js", "text/javascript"),
@@ -352,7 +357,9 @@ def respond(
             return Answer(
                 HTTPStatus.OK,
                 (SITE / name).read_bytes(),
-                {"Content-Type": media + "; charset=utf-8"},
+                {"Content-Type": media, "Cache-Control": "public, max-age=31536000, immutable"}
+                if media == "font/woff2"
+                else {"Content-Type": media + "; charset=utf-8"},
             )
     if (method, path) == ("GET", "/health"):
         return health(database)

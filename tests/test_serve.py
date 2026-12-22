@@ -188,7 +188,8 @@ def test_security_headers(port: int, path: str, media: str) -> None:
         assert response.headers.get_content_type() == media
         assert response.headers["Content-Security-Policy"] == (
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-            "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+            "font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; "
+            "frame-ancestors 'none'"
         )
         assert response.headers["X-Content-Type-Options"] == "nosniff"
         assert response.headers["Referrer-Policy"] == "same-origin"
@@ -200,3 +201,14 @@ def test_only_named_pages_and_assets(port: int) -> None:
     for path in ("/site/../app.py", "/site/index.html", "/d/", "/d/a/b", "/d/-bad", "/app.py"):
         assert request(port, "GET", path)[0] == 404
     assert request(port, "POST", "/")[0] == 404
+
+
+@pytest.mark.parametrize("face", ["regular", "italic", "bold"])
+def test_font(port: int, face: str) -> None:
+    with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=10)) as connection:
+        connection.request("GET", f"/site/fonts/jbm-2.304-{face}.woff2")
+        response = connection.getresponse()
+        assert response.status == 200
+        assert response.headers.get_content_type() == "font/woff2"
+        assert response.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+        assert response.read().startswith(b"wOF2")
