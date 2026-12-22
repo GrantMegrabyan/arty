@@ -94,12 +94,31 @@ These are environment variables. In `compose.yml` all but `BASE_URL` are set for
 
 ## Connect an agent
 
-In Settings, create a token and give it to your agent, together with the address of your server and
+One line makes a token for the agent `builder` and puts it in a file, without showing it:
+
+```sh
+(umask 077; docker compose exec -T app arty token builder > builder.token)
+```
+
+Without Docker, with the same `DATA_DIR` as the server:
+
+```sh
+(umask 077; arty token builder > builder.token)
+```
+
+It works at once, and nobody has to sign in, so a script or an agent on that machine can do it too. You
+can also create a token in Settings. Give it to your agent, together with the address of your server and
 [docs/agents.md](docs/agents.md), which tells it how to publish, look for comments and answer. The whole
 API is in [docs/api.md](docs/api.md).
 
-Every agent can read and update all documents. Only you can resolve a thread, delete a document or
-manage tokens. If a token leaks, revoke it in Settings.
+Every agent can read and update all documents. Only you can resolve a thread or delete a document, and
+over the network only you can manage tokens. If a token leaks, revoke it in Settings or with these
+commands. `arty tokens` lists the tokens that work, with the `ID` to revoke, such as 3:
+
+```sh
+docker compose exec app arty tokens
+docker compose exec app arty revoke 3
+```
 
 Once a document is there, tap a passage to comment, or its number to read the discussion. Choose
 **New thread** there to start another discussion on the same passage. Send a comment or reply

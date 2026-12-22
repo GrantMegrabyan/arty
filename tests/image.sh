@@ -54,6 +54,13 @@ token=$(curl -sS -b "$folder/cookies" -H "Origin: $BASE_URL" --json '{"agent": "
     "$site/api/v1/tokens" | jq -r .token)
 publish before
 
+token=$(docker compose exec -T app arty token helper 2>/dev/null)
+[ "$(agent "$site/api/v1/me" | jq -r .name)" = helper ] || fail "a token from the command line"
+docker compose exec -T app arty tokens | grep -q ' helper$' || fail "the token is not listed"
+docker compose exec -T app arty revoke 2
+[ "$(agent -o /dev/null -w '%{http_code}' "$site/api/v1/me")" = 401 ] || fail "a revoked token works"
+token=$(docker compose exec -T app arty token builder 2>/dev/null)
+
 docker compose exec -T app arty backup /data/arty-backup.db
 docker compose cp app:/data/arty-backup.db "$folder/arty-backup.db"
 publish after

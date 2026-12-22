@@ -34,8 +34,19 @@ database.
   may be added.
 
 The examples need curl 7.82 or newer and [jq](https://jqlang.org), with the address of the server in
-`$site` and a token in `$token`. The easiest place to make a token is Settings. To make one from a
-terminal instead, run this with Python 3. The password prompt hides what you type.
+`$site` and a token in `$token`. On the machine arty runs on, one line makes a token:
+
+```sh
+token=$(docker compose exec -T app arty token builder)
+```
+
+Without Docker it is `token=$(arty token builder)`, with the same `DATA_DIR` as the server. Only the token
+goes to standard output. `arty tokens` lists the tokens that work and `arty revoke ID` revokes one. All
+three work beside a running server and take effect at once. They need its data folder, not a password.
+The time of last use, here and in `GET /tokens`, can be up to an hour old.
+
+From anywhere else the owner makes a token, in Settings or through the API. For the latter, run this with
+Python 3. The password prompt hides what you type.
 
 ```sh
 site=http://localhost:8080 jar=$(mktemp)

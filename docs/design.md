@@ -34,6 +34,8 @@ It is one process. TLS belongs to a reverse proxy in front, which does it better
 - **The owner is set from the server's terminal.** There is no setup page, so nobody can claim a new
   install before you do. The same command is the way back in. Whoever can run it can already read the
   database, so it gives nothing away.
+- **`arty token` needs no password** for the same reason. A token says which agent is writing, and a new
+  agent should not have to wait for a person. Over the network only the owner can make one.
 - **Several people** would need invitations, roles and rules on who sees what. Every session and comment
   already names a row in `people`, so they can be added later without changing what is written.
 - **Guessing is slow,** at one password a second. An attacker could keep the owner from signing in, but

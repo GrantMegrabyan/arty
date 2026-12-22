@@ -4,6 +4,12 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
+- Give an agent access from the command line, without signing in: `arty token NAME` makes a token and
+  prints nothing else on standard output. `arty tokens` lists the tokens that work and `arty revoke ID`
+  revokes one. All work beside a running server.
+
 ## 0.3.0
 
 - Choose a theme on any page, including all four Catppuccin flavours and a Catppuccin

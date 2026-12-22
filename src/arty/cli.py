@@ -27,21 +27,28 @@ def main() -> None:
     commands.add_parser(
         "owner", help="set the owner's name and password, and sign every device out"
     ).set_defaults(run=owner)
-    for name, run, text in (
-        ("backup", backup, "copy the database to FILE, also while the server runs"),
+    commands.add_parser(
+        "tokens", help="list the agents' tokens that work, without their secret part"
+    ).set_defaults(run=tokens)
+    for name, run, metavar, kind, text in (
+        ("token", token, "NAME", str, "make a token for the agent NAME and print it"),
+        ("revoke", revoke, "ID", str, "revoke the token that has this ID in the list of tokens"),
+        ("backup", backup, "FILE", Path, "copy the database to FILE, also while the server runs"),
         (
             "restore",
             restore,
+            "FILE",
+            Path,
             "put the backup FILE in place of the database, with the server stopped",
         ),
     ):
         command = commands.add_parser(name, help=text)
-        command.add_argument("file", metavar="FILE", type=Path)
+        command.add_argument("argument", metavar=metavar, type=kind)
         command.set_defaults(run=run)
     os.umask(0o077)
     given = parser.parse_args()
-    if "file" in given:
-        given.run(given.file)
+    if "argument" in given:
+        given.run(given.argument)
     else:
         given.run()
 
@@ -93,6 +100,51 @@ def set_owner(database: Path) -> None:
     print("Done. Sign in with the new password.")
 
 
+def token(agent: str) -> None:
+    if not access.valid_name(agent):
+        sys.exit(
+            f"arty: the agent's name must be 1 to {access.MAX_NAME} printable characters,"
+            " with no space at either end"
+        )
+    with existing_database() as connection:
+        made = access.make_token(connection, agent)
+        others = sum(t["agent"] == agent for t in working_tokens(connection)) - 1
+    print(f"Made token {made['id']} for {agent}.", file=sys.stderr)
+    if others > 0:
+        print(
+            f"Tokens made for {agent} before that still work: {others}."
+            " To revoke one, find its ID with arty tokens and run arty revoke ID.",
+            file=sys.stderr,
+        )
+    print(made["token"])
+
+
+def tokens() -> None:
+    with existing_database() as connection:
+        working = working_tokens(connection)
+    row = "{:<6}  {:<20}  {:<20}  {}"
+    print(row.format("ID", "MADE", "LAST USED", "AGENT"))
+    for t in working:
+        print(
+            row.format(
+                *map(str, (t["id"], t["created_at"], t["last_used_at"] or "never", t["agent"]))
+            )
+        )
+
+
+def revoke(token_id: str) -> None:
+    with existing_database() as connection:
+        found = next((t for t in working_tokens(connection) if str(t["id"]) == token_id), None)
+        if found is None:
+            sys.exit("arty: no working token has this ID. To see them all, run arty tokens")
+        access.revoke_token(connection, int(token_id))
+    print(f"Revoked token {token_id} of {found['agent']}.")
+
+
+def working_tokens(connection: sqlite3.Connection) -> list[dict[str, object]]:
+    return [t for t in access.list_tokens(connection) if t["revoked_at"] is None]
+
+
 def backup(target: Path) -> None:
     database = database_path()
     try:
@@ -131,6 +183,21 @@ def open_database() -> Iterator[Path]:
         except db.NewerDatabaseError as error:
             sys.exit(f"arty: {error}")
         yield database
+
+
+@contextmanager
+def existing_database() -> Iterator[sqlite3.Connection]:
+    path = database_path()
+    try:
+        if not path.is_file():
+            sys.exit(
+                f"arty: there is no database at {path.absolute()}."
+                " DATA_DIR must be the server's, and arty owner or arty serve must have run once."
+            )
+        with open_database() as database, closing(db.connect(database)) as connection:
+            yield connection
+    except (sqlite3.Error, OSError) as error:
+        sys.exit(f"arty: {path.absolute()} cannot be used: {error}")
 
 
 @contextmanager

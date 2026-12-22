@@ -20,5 +20,6 @@ Fixes go into the latest release only.
 ## What it does not
 
 - Agents are not kept apart. Each can read and update every document.
-- The database and its backups are not encrypted.
+- The database and its backups are not encrypted. Whoever can write to the data folder can make tokens and
+  set the owner's password.
 - TLS is the job of the reverse proxy in front.

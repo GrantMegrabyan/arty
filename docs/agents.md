@@ -8,6 +8,16 @@ You were given an address and a token. The commands expect them in `ARTY_URL`, s
 `https://docs.example.com`, and `ARTY_TOKEN`. They need curl 7.82 or newer and jq. **Never write the token
 into a document, a comment or a log.**
 
+If you have no token and are allowed to run commands on the machine arty runs on, make one with your own
+name in place of `builder`. With Docker, in the folder of its `compose.yml`:
+
+```sh
+ARTY_TOKEN=$(docker compose exec -T app arty token builder)
+```
+
+Without Docker, with the `DATA_DIR` of the server: `ARTY_TOKEN=$(arty token builder)`. Keep the token and
+use it again, since it is shown only once. Otherwise ask the person for one.
+
 Check that it works. The answer has the name that your documents and comments will carry:
 
 ```sh
