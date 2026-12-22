@@ -4,9 +4,20 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
-## Unreleased
+## 0.5.0
 
-- Read in JetBrains Mono with blue accents, see notes beside their passages or below on phones, and find documents awaiting your reply first.
+There is nothing to do beyond the usual upgrade. The database stays the same.
+
+- A new look, called Folio: JetBrains Mono everywhere and blue accents, in every theme. Light and dark
+  have new neutral colours. arty serves the font itself. It covers Latin text, and other characters use
+  your system's monospace font. Ligatures appear only in code blocks.
+- Read notes beside their passages in windows at least 1140 pixels wide, and below them in narrower
+  windows and on phones. A note previews its discussion and says who it is waiting for. Select it to
+  read everything and reply.
+- The document list puts documents awaiting your reply first, among those loaded, and counts the notes
+  that await you. Each document shows its version, and search moves to the top bar.
+- The reader has a new header with a way back to the list, and shows the author, version and open notes
+  above the text. In wide windows, switch between **Text** and **Markdown** by name.
 
 ## 0.4.0
 
