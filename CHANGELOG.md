@@ -4,9 +4,17 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
-## Unreleased
+## 0.5.1
 
-- On phones, comments and replies grow as you type and keep the passage or latest message in view.
+There is nothing to do beyond the usual upgrade. The database stays the same.
+
+- On phones, which here means windows up to 600 pixels wide, the comment and reply fields grow as you
+  type. When there is little height, as with the keyboard up, the panel takes most of the visible
+  screen, and a new comment on a passage shows up to three lines of it. With more height, the panel no
+  longer repeats the passage.
+- On phones, the panel for a new comment on a passage names its line. A discussion opens at its latest
+  message, and stays at the end as you type and as new messages arrive, unless you have scrolled up.
+- Devices where touch is the main input no longer show the ⌘/Ctrl + Enter hint.
 
 ## 0.5.0
 

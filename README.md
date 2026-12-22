@@ -59,7 +59,7 @@ You need Linux and [uv](https://docs.astral.sh/uv/), which fetches Python 3.12 o
 none.
 
 ```sh
-uv tool install git+https://github.com/GrantMegrabyan/arty@v0.5.0
+uv tool install git+https://github.com/GrantMegrabyan/arty@v0.5.1
 export DATA_DIR=~/.local/share/arty
 arty owner
 BASE_URL=http://localhost:8080 arty serve
@@ -72,7 +72,7 @@ is another.
 ```sh
 mkdir -p ~/.config/systemd/user
 curl -fL -o ~/.config/systemd/user/arty.service \
-  https://raw.githubusercontent.com/GrantMegrabyan/arty/v0.5.0/docs/arty.service
+  https://raw.githubusercontent.com/GrantMegrabyan/arty/v0.5.1/docs/arty.service
 systemctl --user enable --now arty
 sudo loginctl enable-linger "$USER"
 ```
