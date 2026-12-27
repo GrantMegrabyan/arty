@@ -567,9 +567,12 @@ export async function reader(id) {
         const at = edge(target, backward)
         const left = clip ? Math.max(at.left, clip.left) : at.left
         const right = clip ? Math.min(at.right, clip.right) : at.right
-        const all = {
-            left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)),
-            top: Math.min(...rects.map(r => r.top)), bottom: Math.max(...rects.map(r => r.bottom))
+        const all = {left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity}
+        for (const r of rects) {
+            all.left = Math.min(all.left, r.left)
+            all.right = Math.max(all.right, r.right)
+            all.top = Math.min(all.top, r.top)
+            all.bottom = Math.max(all.bottom, r.bottom)
         }
         if (!sheet.hidden && getComputedStyle(sheet).position === "fixed") {
             const panel = sheet.getBoundingClientRect()

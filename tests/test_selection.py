@@ -360,3 +360,16 @@ def test_touch(notes: Page) -> None:
     }""")
     expect(notes.locator("aside strong")).to_contain_text("Comment on passage")
     expect(offer(notes)).to_be_hidden()
+
+
+def test_large_selection(notes: Page, server: Server) -> None:  # noqa: F811
+    text = "```\n" + "x\n" * 150_000 + "```\n\nThe end."
+    assert server.agent.publish("large", text)[0] == 201
+    notes.goto("/d/large")
+    pre = notes.locator("article pre")
+    pre.evaluate("e => getSelection().selectAllChildren(e)")
+    expect(offer(notes)).to_be_visible()
+    at = layout(notes)
+    assert at["inside"] and at["size"] >= 28 and at["x"] > 6
+    offer(notes).click()
+    expect(notes.locator("aside strong")).to_contain_text("Comment on passage")
