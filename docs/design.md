@@ -54,7 +54,8 @@ reply reopens a resolved thread, so that no answer goes unseen.
 
 A thread hangs on a block: a heading, paragraph, code block or table row. The name of a block is the line
 it starts on. No two blocks start on the same line, and unlike a count of blocks that number survives a
-change of Markdown library.
+change of Markdown library. Selecting text in the reader picks the block, and the selected words themselves
+are not stored.
 
 Each new version is compared with the one before:
 

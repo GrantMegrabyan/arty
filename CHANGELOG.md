@@ -4,6 +4,15 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
+- A click in a document no longer opens a comment. Select some text and use the button that appears
+  where the selection ends, or in a corner of the window on a touch screen. Links, selecting and copying
+  work as on any page.
+- A click on a passage that has a comment opens its discussion. It used to start a new comment.
+- A picture without text beside it has its own comment button.
+- Every code block has a button that copies its code.
+
 ## 0.5.1
 
 There is nothing to do beyond the usual upgrade. The database stays the same.

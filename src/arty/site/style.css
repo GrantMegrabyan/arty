@@ -137,8 +137,8 @@ SOFTWARE.
     & :is(.notice, header .revision, .search button, .selected a, .notice a, th a, a code) {
         color: var(--ink);
     }
-    & pre:not(.source), & pre code { background: var(--paper) }
-    & pre:not(.source):not(:focus-visible) { outline: 1px solid var(--line) }
+    & .code, & pre:not(.source), & pre code { background: var(--paper) }
+    & .code, & pre:not(.source, .code > pre, :focus-visible) { outline: 1px solid var(--line) }
 }
 .picker { position: relative; flex: none; color: var(--accent) }
 .picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0 }
@@ -382,13 +382,25 @@ li { margin: 2px 0 }
 }
 
 /* Copy a code block */
-.code { margin-block: .6em; background: var(--wash); border-radius: 2px }
-.markdown .code pre { margin: 0 }
-.copy { margin-left: auto; user-select: none }
+.code {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+    margin-block: .6em; background: var(--wash); border-radius: 3px;
+}
+.markdown .code pre { grid-area: 1 / 1; margin: 0 }
+.copy { grid-area: 1 / 2; margin: 4px }
+.copy, .picture { color: var(--muted); user-select: none; border-radius: 3px }
+.copy[aria-label="Copied"] { color: var(--accent); background: var(--hint); border: 1px solid var(--accent) }
 
 /* Comment on a selection or a picture */
-.offer { position: fixed; z-index: 2; background: var(--paper); border: 1px solid var(--line) }
-.picture { display: inline-flex; user-select: none }
+.offer {
+    position: fixed; z-index: 2; border-radius: 3px;
+    background: var(--accent); color: var(--paper); box-shadow: 0 2px 6px var(--shadow);
+}
+.offer:enabled:hover { border: 1px solid var(--accent) }
+.picture { display: inline-flex }
+@media (min-width: 961px) {
+    .copy, .picture, .offer { width: 32px; height: 32px; min-height: 32px }
+}
 
 /* Passage notes */
 .notes {
