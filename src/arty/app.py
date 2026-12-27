@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl
 
-from arty import access, db, docs, feed, threads
+from arty import access, db, docs, feed, pages, threads
 from arty.access import Caller, Refused, Who
 from arty.render import Limits, render
 
@@ -23,14 +23,14 @@ log = logging.getLogger(__name__)
 API = "/api/v1"
 MAX_BODY = 64 * 1024
 MAX_JSON_BYTES_PER_BYTE = 6
-MAX_DOCUMENT_BODY = MAX_JSON_BYTES_PER_BYTE * docs.MAX_MARKDOWN + MAX_BODY
+MAX_DOCUMENT_BODY = MAX_JSON_BYTES_PER_BYTE * max(docs.MAX_MARKDOWN, pages.MAX_HTML) + MAX_BODY
 MAX_COMMENT_BODY = MAX_JSON_BYTES_PER_BYTE * threads.MAX_COMMENT + MAX_BODY
 MAX_LIST = 200
 MAX_QUERY = 200
 POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
     "font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; "
-    "frame-ancestors 'none'"
+    "frame-ancestors 'none'; frame-src {base_url}/page/"
 )
 SITE = Path(__file__).with_name("site")
 ASSETS = {
@@ -42,6 +42,7 @@ ASSETS = {
     "/site/tools.js": ("tools.js", "text/javascript"),
     "/site/app.js": ("app.js", "text/javascript"),
     "/site/reader.js": ("reader.js", "text/javascript"),
+    "/site/page.js": ("page.js", "text/javascript"),
     "/site/style.css": ("style.css", "text/css"),
 }
 
@@ -56,6 +57,7 @@ class Call:
     query: dict[str, str]
     sign_in: access.SignIn
     base_url: str
+    keys: pages.Keys
 
     def text(self, name: str) -> str:
         value = self.body.get(name)
@@ -65,13 +67,21 @@ class Call:
 
     def sized_text(self, name: str, most: int) -> str:
         value = self.text(name)
-        try:
-            size = len(value.encode())
-        except UnicodeEncodeError:
-            raise invalid(f"{name} has half a surrogate pair, which is not a character.") from None
-        if size > most:
-            raise too_large()
+        sized(name, value, most)
         return value
+
+    def files(self) -> dict[str, bytes] | None:
+        if "files" not in self.body:
+            return None
+        if "markdown" in self.body:
+            raise invalid("Send either markdown or files, not both.")
+        files = self.body["files"]
+        if not isinstance(files, dict) or list(files) != [pages.INDEX]:
+            raise invalid(f"files must have {pages.INDEX} and nothing else.")
+        html = files[pages.INDEX]
+        if not isinstance(html, str):
+            raise invalid(f"{pages.INDEX} must be a string.")
+        return {pages.INDEX: sized(pages.INDEX, html, pages.MAX_HTML)}
 
     def comment(self) -> tuple[str, str]:
         request_id = self.sized_text("request_id", MAX_BODY)
@@ -121,6 +131,16 @@ class Route:
         return found.groupdict() if found else None
 
 
+def sized(name: str, value: str, most: int) -> bytes:
+    try:
+        data = value.encode()
+    except UnicodeEncodeError:
+        raise invalid(f"{name} has half a surrogate pair, which is not a character.") from None
+    if len(data) > most:
+        raise too_large()
+    return data
+
+
 def sign_in(call: Call) -> Answer:
     cookie = call.sign_in(call.db, call.text("password"))
     return Answer(HTTPStatus.NO_CONTENT, headers=access.set_cookie(cookie))
@@ -158,7 +178,8 @@ def revoke_token(call: Call) -> Answer:
 
 def publish(call: Call) -> Answer:
     doc_id, title = call.path["id"], call.text("title")
-    markdown = call.sized_text("markdown", docs.MAX_MARKDOWN)
+    files = call.files()
+    markdown = call.sized_text("markdown", docs.MAX_MARKDOWN) if files is None else ""
     base = call.whole_number("base")
     if not docs.valid_id(doc_id):
         raise invalid(
@@ -169,7 +190,7 @@ def publish(call: Call) -> Answer:
             f"title must be 1 to {docs.MAX_TITLE} characters, on one line"
             " and with something that can be seen."
         )
-    version, new, moved = docs.publish(call.db, doc_id, title, markdown, base, call.caller)
+    version, new, moved = docs.publish(call.db, doc_id, title, markdown, base, call.caller, files)
     status = HTTPStatus.CREATED if new else HTTPStatus.OK
     return Answer(status, call.with_url({"id": doc_id, "version": version, "threads": moved}))
 
@@ -213,6 +234,8 @@ def read_doc(call: Call) -> Answer:
     if doc is None:
         raise access.not_found("document")
     output = call.query.get("format", "json")
+    if "file" in call.query or (output in ("raw", "download") and doc["kind"] == "page"):
+        return read_file(call, doc["version"], output)
     if output in ("raw", "download"):
         headers = {"Content-Type": "text/plain; charset=utf-8"}
         if output == "download":
@@ -226,7 +249,23 @@ def read_doc(call: Call) -> Answer:
         del doc["markdown"]
     if html != "0":
         render_comments(doc["threads"])
+    if doc["kind"] == "page" and call.caller.kind == "person":
+        key = call.keys.make(doc["id"], doc["version"])
+        doc["page_url"] = f"{call.base_url}/page/{key}/{pages.INDEX}"
     return Answer(HTTPStatus.OK, call.with_url(doc))
+
+
+def read_file(call: Call, version: int, output: str) -> Answer:
+    if output not in ("raw", "download"):
+        raise bad_request("file needs format=raw or format=download.")
+    doc_id, name = call.path["id"], call.query.get("file", pages.INDEX)
+    data = docs.read_file(call.db, doc_id, version, name)
+    if data is None:
+        raise access.not_found("file")
+    headers = {"Content-Type": "text/plain; charset=utf-8"}
+    if output == "download":
+        headers["Content-Disposition"] = f'attachment; filename="{doc_id}.html"'
+    return Answer(HTTPStatus.OK, data, headers)
 
 
 def render_comments(items: list[dict[str, Any]]) -> None:
@@ -311,11 +350,12 @@ ROUTES: Sequence[Route] = (
 
 
 def create_app(database: Path, base_url: str) -> "WSGIApplication":
-    checker = access.SignIn()
+    checker, keys = access.SignIn(), pages.Keys()
+    policy = POLICY.format(base_url=base_url)
 
     def app(environ: "WSGIEnvironment", start_response: "StartResponse") -> Iterable[bytes]:
         try:
-            answer = respond(environ, database, base_url, checker)
+            answer = respond(environ, database, base_url, checker, keys)
         except Refused as refused:
             answer = Answer(refused.status, error(refused.code, refused.message, refused.details))
         except sqlite3.Error:
@@ -325,7 +365,7 @@ def create_app(database: Path, base_url: str) -> "WSGIApplication":
                 error("unavailable", "The database cannot be used."),
             )
         headers = {
-            "Content-Security-Policy": POLICY,
+            "Content-Security-Policy": policy,
             "Referrer-Policy": "same-origin",
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
@@ -345,7 +385,11 @@ def create_app(database: Path, base_url: str) -> "WSGIApplication":
 
 
 def respond(
-    environ: "WSGIEnvironment", database: Path, base_url: str, checker: access.SignIn
+    environ: "WSGIEnvironment",
+    database: Path,
+    base_url: str,
+    checker: access.SignIn,
+    keys: pages.Keys,
 ) -> Answer:
     method, path = environ["REQUEST_METHOD"], environ["PATH_INFO"]
     if method == "GET":
@@ -361,6 +405,8 @@ def respond(
                 if media == "font/woff2"
                 else {"Content-Type": media + "; charset=utf-8"},
             )
+        if path.startswith("/page/"):
+            return page(environ, database, base_url, keys)
     if (method, path) == ("GET", "/health"):
         return health(database)
     for route in ROUTES:
@@ -374,10 +420,32 @@ def respond(
                 headers = access.set_cookie(cookie)
             body = {} if method == "GET" else read_body(environ, route.max_body)
             query = read_query(environ)
-            call = Call(connection, caller, cookie, parts, body, query, checker, base_url)
+            call = Call(connection, caller, cookie, parts, body, query, checker, base_url, keys)
             answer = route.handle(call)
             return Answer(answer.status, answer.body, {**headers, **answer.headers})
     raise access.not_found("page")
+
+
+def page(environ: "WSGIEnvironment", database: Path, base_url: str, keys: pages.Keys) -> Answer:
+    key, _, name = environ["PATH_INFO"].removeprefix("/page/").partition("/")
+    opened = environ.get("HTTP_SEC_FETCH_DEST")
+    if opened == "document" and (named := pages.named_in(key)):
+        doc_id, version = named
+        address = f"{base_url}/d/{doc_id}?version={version}"
+        return Answer(HTTPStatus.SEE_OTHER, b"", {"Location": address})
+    if opened != "iframe":
+        raise Refused(HTTPStatus.FORBIDDEN, "forbidden", "A page is shown only inside arty.")
+    if key == "check" and name in pages.CHECKS:
+        return Answer(HTTPStatus.OK, *pages.check(name, base_url))
+    found = keys.opens(key)
+    if found is None:
+        raise access.not_found("page")
+    with closing(db.connect(database)) as connection:
+        data = docs.read_file(connection, *found, name)
+    if data is None:
+        raise access.not_found("page")
+    html = pages.with_storage(data.decode())
+    return Answer(HTTPStatus.OK, html, pages.headers(base_url, key))
 
 
 def health(database: Path) -> Answer:

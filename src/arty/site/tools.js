@@ -2,6 +2,9 @@ import {el, link, button, main} from "./app.js"
 
 const paths = {
     palette: "M12 3a9 9 0 1 0 0 18c4 0-2-6 3-6h2c7 0 4-12-5-12ZM7 12h.5M10 8h.5M15 8h.5M17 11h.5",
+    full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+    window: "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
+    panel: "M3 4h18v16H3zM15 4v16",
     home: "M15 5l-7 7 7 7",
     source: "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
     rendered: "M3 5h18v14H3zM7 9h10M7 12h10M7 15h5",
@@ -71,14 +74,15 @@ export async function copyText(text) {
 export function tools(doc, change, remove) {
     status = el("div", "toast")
     status.role = "status"
+    const page = doc.kind === "page"
     const view = button("", change)
     const markdown = icon(button("", () => copyText(doc.markdown)), "copy", "Copy Markdown", "c")
     const address = icon(button("", () => copyText(location.href)), "link", "Copy link", "l")
     const url = "/api/v1/docs/" + doc.id + "?version=" + doc.version + "&format="
-    const raw = icon(link("", url + "raw"), "raw", "Open plain text", "r")
+    const raw = icon(link("", url + "raw"), "raw", page ? "Open HTML source" : "Open plain text", "r")
     raw.target = "_blank"
     raw.rel = "noopener"
-    const download = icon(link("", url + "download"), "download", "Download Markdown", "d")
+    const download = icon(link("", url + "download"), "download", page ? "Download HTML" : "Download Markdown", "d")
     // A normal navigation can be suppressed when the shortcut follows a tap.
     // Let the server supply the filename through Content-Disposition.
     download.download = ""
@@ -95,7 +99,8 @@ export function tools(doc, change, remove) {
     document.addEventListener("themechange", showTheme)
     const help = el("dialog", "help", el("h2", "", "Keyboard shortcuts"))
     const show = icon(button("", () => help.showModal()), "help", "Keyboard shortcuts", "?")
-    const keys = {m:view, c:markdown, l:address, r:raw, d:download, t:theme, "?":show}
+    const keys = {...(page ? {} : {m:view, c:markdown}), l:address, r:raw, d:download, t:theme, "?":show}
+    view.hidden = markdown.hidden = page
     for (const [key, control] of Object.entries(keys)) {
         help.append(el("div", "row", {m:"Switch view", t:"Change theme"}[key] || control.ariaLabel,
             el("kbd", "", key)))

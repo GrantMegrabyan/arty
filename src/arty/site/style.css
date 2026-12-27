@@ -557,3 +557,14 @@ header > a.icon { width: auto; text-decoration: none; font-size: 12px; flex: non
     .compact .error:empty { display: none }
     .compact .error:not(:empty) { flex: none; padding: 0; max-height: 40px; overflow: auto }
 }
+
+/* An HTML page in its frame */
+.page { padding: 0; height: 100dvh; display: flex; flex-direction: column }
+.page > .stage { flex: 1; min-height: 0; width: 100%; margin: 0; display: grid }
+.stage iframe { width: 100%; height: 100%; border: 0; background: #fff; color-scheme: normal }
+.ask { place-self: center; max-width: 60ch; padding: 16px }
+.page > .panel {
+    position: fixed; z-index: 2; inset: 44px 0 0 auto; width: min(320px, 100%); margin: 0;
+    padding: 0 12px; overflow: auto; background: var(--paper); border-left: 1px solid var(--line);
+}
+.panel > aside { position: static; width: 100%; height: auto; border: 0; box-shadow: none; padding: 0 }

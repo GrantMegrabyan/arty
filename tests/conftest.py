@@ -75,6 +75,7 @@ class Client:
             for table in (
                 *("people", "sessions", "agents", "tokens"),
                 *("docs", "versions", "threads", "comments", "events"),
+                *("files", "version_files"),
             )
         ]
 

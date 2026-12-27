@@ -176,6 +176,7 @@ def test_the_largest_document(port: int, data: Path) -> None:
         ("/d/river", "text/html"),
         ("/site/app.js", "text/javascript"),
         ("/site/reader.js", "text/javascript"),
+        ("/site/page.js", "text/javascript"),
         ("/site/style.css", "text/css"),
         ("/api/v1/me", "application/json"),
     ],
@@ -189,7 +190,7 @@ def test_security_headers(port: int, path: str, media: str) -> None:
         assert response.headers["Content-Security-Policy"] == (
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
             "font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; "
-            "frame-ancestors 'none'"
+            "frame-ancestors 'none'; frame-src http://localhost:8080/page/"
         )
         assert response.headers["X-Content-Type-Options"] == "nosniff"
         assert response.headers["Referrer-Policy"] == "same-origin"
@@ -198,7 +199,15 @@ def test_security_headers(port: int, path: str, media: str) -> None:
 
 
 def test_only_named_pages_and_assets(port: int) -> None:
-    for path in ("/site/../app.py", "/site/index.html", "/d/", "/d/a/b", "/d/-bad", "/app.py"):
+    for path in (
+        "/site/../app.py",
+        "/site/index.html",
+        "/site/storage.js",
+        "/d/",
+        "/d/a/b",
+        "/d/-bad",
+        "/app.py",
+    ):
         assert request(port, "GET", path)[0] == 404
     assert request(port, "POST", "/")[0] == 404
 

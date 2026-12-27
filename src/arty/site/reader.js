@@ -1,4 +1,5 @@
 import {copyText, icon, tools} from "./tools.js"
+import {holds, pageFrame} from "./page.js"
 import {main, params, el, link, button, author, date, api, alertBox, run, watch, reconcile} from "./app.js"
 
 // Only the renderer's HTML fields pass through here. Parse in an inert template,
@@ -89,7 +90,8 @@ export async function reader(id) {
     for (const v of revisions.versions) {
         versions.add(new Option("v" + v.n, v.n, false, v.n === doc.version))
     }
-    let source = params.get("view") === "source"
+    const page = doc.kind === "page"
+    let source = !page && params.get("view") === "source"
     function address(version) {
         const query = new URLSearchParams()
         if (version) query.set("version", version)
@@ -132,6 +134,7 @@ export async function reader(id) {
     const view = actions.firstChild
     const activeView = el("span", "view")
     activeView.ariaCurrent = "true"
+    activeView.hidden = page
     actions.insertBefore(activeView, view.nextSibling)
     const back = icon(link("", "/"), "home", "Documents")
     back.append(el("span", "", "Documents"))
@@ -149,9 +152,12 @@ export async function reader(id) {
     main.querySelector("nav").replaceWith(header)
     const notices = el("div", "notices", error)
     header.append(notices)
-    if (old) main.append(el("p", "notice", "Older version · Read only. ", latest))
+    if (old && !page) main.append(el("p", "notice", "Older version · Read only. ", latest))
     const drafts = el("div")
-    main.append(drafts, kicker, rendered, plain, end, sheet)
+    const panel = el("div", "panel")
+    const stage = el("div", "stage")
+    if (page) showPage()
+    else main.append(drafts, kicker, rendered, plain, end, sheet)
     function display() {
         icon(view, source ? "rendered" : "source",
             source ? "Show rendered document" : "Show Markdown source", "m")
@@ -171,6 +177,57 @@ export async function reader(id) {
         }
     }
     display()
+
+    // The document is an HTML page in a locked frame. Comments open over it.
+    function showPage() {
+        main.className = "reader page"
+        const caution = el("span", "caution", "By ", el("b", "", doc.by.name),
+            ". arty never asks for your password here.")
+        const warning = el("strong", "", " Do not type anything private into this page.")
+        warning.hidden = true
+        caution.append(warning)
+        const comments = icon(button("", () => showPanel(panel.hidden)), "panel", "Comments")
+        comments.ariaExpanded = "false"
+        panel.showing = shown => { comments.ariaExpanded = String(shown) }
+        const full = icon(button("", () => {
+            if (document.fullscreenElement) document.exitFullscreen()
+            else document.documentElement.requestFullscreen().catch(() => {})
+        }), "full", "Full screen")
+        full.hidden = !document.fullscreenEnabled
+        document.addEventListener("fullscreenchange", () => {
+            const on = !!document.fullscreenElement
+            icon(full, on ? "window" : "full", on ? "Leave full screen" : "Full screen")
+        })
+        title.after(caution)
+        bar.append(comments, full)
+        panel.hidden = true
+        panel.append(drafts, end, sheet)
+        if (old) panel.prepend(el("p", "notice", "Older version · Read only. ", latest))
+        main.append(stage, panel)
+        const load = async () => {
+            // The key in the address ends after some hours, so take a new one.
+            const fresh = await api(path + "?html=comments&version=" + doc.version)
+            stage.replaceChildren(pageFrame(fresh.page_url, doc.title))
+        }
+        stage.append(el("p", "ask", "Checking what this browser can hold back…"))
+        holds().then(held => {
+            const show = button("Show anyway", () => run(show, error, async () => {
+                warning.hidden = false
+                await load()
+            }), "primary")
+            if (held) return load().catch(e => { error.textContent = e.message })
+            stage.replaceChildren(el("div", "ask",
+                el("h2", "", "This browser cannot keep the page from sending data out"),
+                el("p", "", "The page can send what it holds, and what you type into it, to another server. " +
+                    "It cannot reach your documents or your sign-in."), show))
+        })
+    }
+    function showPanel(shown) {
+        if (!shown && !sheet.hidden) close()
+        if (busy) return
+        panel.hidden = !shown
+        panel.showing(shown)
+    }
 
     // Match the first visible passage to its source line, in either direction.
     let previous
@@ -368,7 +425,7 @@ export async function reader(id) {
                 }
             }
         }
-        const parent = notes.get(activeLine) || main
+        const parent = notes.get(activeLine) || (page ? panel : main)
         if (sheet.parentNode !== parent) parent.append(sheet)
         const rows = new Map([...end.children].map(row => [row.key, row]))
         for (const removed of [false, true]) {
@@ -754,6 +811,7 @@ export async function reader(id) {
         selected = blocks.get(line)
         selected?.classList.add("selected")
         main.classList.add("reading")
+        if (page) showPanel(true)
         sheet.hidden = false
         const body = el("div", "conversation")
         const dismiss = button("×", close)

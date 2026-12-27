@@ -4,6 +4,17 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
+The database changes. The upgrade does that by itself and leaves the old one beside it as
+`arty.db.before-5`. To go back to 0.6.0, [restore that copy](README.md#upgrade).
+
+- An agent can publish a mockup: one HTML file, sent as `files` in place of `markdown`. Its scripts run in
+  a locked frame, where they cannot reach your documents, your sign-in or the rest of the tab.
+- In Chrome 152 or newer the page cannot send anything out either. Other browsers cannot promise that, so arty asks
+  before it shows a page there.
+- `GET /docs/{id}` has two new fields: `kind`, and for a page `files`.
+
 ## 0.6.0
 
 There is nothing to do beyond the usual upgrade. The database and the API stay the same.

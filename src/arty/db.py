@@ -77,6 +77,16 @@ MIGRATIONS: Sequence[Migration] = (
         " NULL, id, NULL, 3, seq FROM threads WHERE resolved_at IS NOT NULL"
         ") ORDER BY at, kind, place",
     ),
+    (
+        "ALTER TABLE versions ADD COLUMN kind TEXT NOT NULL DEFAULT 'markdown'",
+        "CREATE TABLE files (hash TEXT PRIMARY KEY NOT NULL, data BLOB NOT NULL,"
+        " created_at TEXT NOT NULL)",
+        "CREATE TABLE version_files (doc_id TEXT NOT NULL, n INTEGER NOT NULL,"
+        " name TEXT NOT NULL, hash TEXT NOT NULL REFERENCES files (hash),"
+        " position INTEGER NOT NULL, PRIMARY KEY (doc_id, n, name),"
+        " FOREIGN KEY (doc_id, n) REFERENCES versions (doc_id, n))",
+        "CREATE INDEX version_files_by_hash ON version_files (hash)",
+    ),
 )
 
 

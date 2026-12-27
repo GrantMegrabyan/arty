@@ -36,6 +36,7 @@ def test_publishing_and_updating(agent: Api, owner: Api, clock: list[str]) -> No
     latest = {
         "id": "cache-design",
         "title": "Second",
+        "kind": "markdown",
         "url": url,
         "version": 2,
         "latest": 2,
@@ -143,7 +144,9 @@ def test_the_database_refuses_an_author_who_is_both_or_neither(
     client: Client, doc: str, authors: str
 ) -> None:
     with pytest.raises(sqlite3.IntegrityError):
-        client.rows(f"INSERT INTO versions VALUES ('1', 2, 'T', 'M', {authors}, 'now', NULL)")
+        client.rows(
+            f"INSERT INTO versions VALUES ('1', 2, 'T', 'M', {authors}, 'now', NULL, 'markdown')"
+        )
 
 
 @pytest.mark.parametrize("doc_id", ["a", "0", "a-", "0-9-z", "a" * 80])
