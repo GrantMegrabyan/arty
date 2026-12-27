@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from conftest import BASE_URL, Api, Client
 
-from arty import pages
+from arty import files, pages
 from arty.app import MAX_DOCUMENT_BODY
 
 HTML = "<!doctype html><title>Settings</title><p>Größe"
@@ -106,8 +106,10 @@ def test_a_document_keeps_its_kind(client: Client, agent: Api) -> None:
     "files",
     [
         *(None, [], "x", {}, {"other.html": "x"}, {"index.html": None}, {"index.html": "\ud800"}),
-        {"index.html": "x", "app.js": "x"},
         {"index.html": {"sha256": HASH}},
+        {"index.html": {"sha256": HASH.upper()}},
+        {"index.html": {"sha256": HASH, "more": 1}},
+        {"index.html": "x", "dot.png": "x"},
     ],
 )
 def test_bad_files(client: Client, agent: Api, files: object) -> None:
@@ -122,9 +124,9 @@ def test_markdown_and_files_do_not_mix(agent: Api) -> None:
 
 
 def test_the_largest_page(agent: Api) -> None:
-    assert publish(agent, html="\x01" * pages.MAX_HTML)[0] == 201
-    assert publish(agent, "b", "é" * (pages.MAX_HTML // 2) + "x")[0] == 413
-    assert 6 * pages.MAX_HTML < MAX_DOCUMENT_BODY
+    assert publish(agent, html="\x01" * files.MAX_TEXT)[0] == 201
+    assert publish(agent, "b", "é" * (files.MAX_TEXT // 2) + "x")[0] == 413
+    assert 6 * files.MAX_TEXT < MAX_DOCUMENT_BODY
 
 
 def test_comments_are_on_the_whole_page(agent: Api, owner: Api) -> None:
@@ -302,5 +304,5 @@ def test_where_the_added_script_goes(before: str, after: str) -> None:
 
 def test_many_comments_before_the_page_take_no_time() -> None:
     started = time.monotonic()
-    pages.with_storage("<!---->" * (pages.MAX_HTML // 7))
+    pages.with_storage("<!---->" * (files.MAX_TEXT // 7))
     assert time.monotonic() - started < 5

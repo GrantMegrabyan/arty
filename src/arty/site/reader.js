@@ -109,6 +109,15 @@ export async function reader(id) {
             })
         }
     }, "danger")
+    const drop = button("", () => {
+        if (confirm("Drop the files of version " + doc.version + "? It can then no longer be shown. " +
+            "Its comments stay. This cannot be undone.")) {
+            run(drop, error, async () => {
+                await api(path + "/versions/" + doc.version + "/files", "DELETE")
+                location.reload()
+            })
+        }
+    }, "danger")
     const article = addCopyButtons(markdown(doc.html, true))
     const blocks = new Map([...article.querySelectorAll("[data-line]")].map(b =>
         [Number(b.dataset.line), b]))
@@ -130,7 +139,7 @@ export async function reader(id) {
     if (!old) bar.append(icon(button("", () => open(null)), "comment", "Comment"))
     const title = el("h1", "", doc.title)
     title.title = doc.title
-    const actions = tools(doc, changeView, remove)
+    const actions = tools(doc, changeView, remove, page && old && drop)
     const view = actions.firstChild
     const activeView = el("span", "view")
     activeView.ariaCurrent = "true"
@@ -234,8 +243,10 @@ export async function reader(id) {
         const load = async () => {
             // The key in the address ends after some hours, so take a new one.
             const fresh = await api(path + "?html=comments&version=" + doc.version)
+            if (!fresh.page_url) return showDropped()
             stage.replaceChildren(pageFrame(fresh.page_url, doc.title))
         }
+        if (!doc.page_url) return showDropped()
         stage.append(el("p", "ask", "Checking what this browser can hold back…"))
         holds().then(held => {
             const show = button("Show anyway", () => run(show, error, async () => {
@@ -248,6 +259,10 @@ export async function reader(id) {
                 el("p", "", "The page can send what it holds, and what you type into it, to another server. " +
                     "It cannot reach your documents or your sign-in."), show))
         })
+    }
+    function showDropped() {
+        stage.replaceChildren(el("div", "ask", el("h2", "", "The files of this version were dropped"),
+            el("p", "", "The version can no longer be shown. Its comments are still here.")))
     }
     function showPanel(shown) {
         if (!shown && !sheet.hidden) close()

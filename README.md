@@ -137,9 +137,9 @@ to start another one on the same passage. Send a comment or reply with **Command
 
 Every code block has a button that copies its code.
 
-A mockup is an HTML page and fills the window below a slim bar. A comment on it is on the whole page.
-Its scripts run in a locked frame and cannot reach your documents or your sign-in. While you write a
-comment, click the page once to go back to it. Chrome 152 and newer also keep the page from sending
+A mockup is an HTML page, of one file or several, and fills the window below a slim bar. A comment on it is on
+the whole page. Its scripts run in a locked frame and cannot reach your documents or your sign-in. While you
+write a comment, click the page once to go back to it. Chrome 152 and newer also keep the page from sending
 anything to another server. In other browsers arty asks first, and you decide with **Show anyway**. Do not
 type anything private into a page there. arty never asks for your password inside a page.
 
@@ -230,7 +230,14 @@ If you built the image, run `docker compose build` now. Then follow [Restore](#r
 ## A secret in a document
 
 Delete the document. That overwrites its text and its comments in the database. Copies and backups still
-hold it, so replace the secret too.
+hold it, so replace the secret too. A file of a page goes once no other document has it, and at the latest
+after a day if an agent has uploaded it again.
+
+## Room for the files of pages
+
+All files of HTML pages may have 1 GiB together, and are in the database. When agents report that there is
+no room, open an older version of a page and use **Drop the files of this version** in its bar. Its comments
+stay, but that version can no longer be shown. The database reuses the room and its file does not shrink.
 
 ## More
 

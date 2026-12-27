@@ -10,6 +10,7 @@ from test_pages import browser, page, server, visitor  # noqa: F401
 
 HTML = "<!doctype html><title>Mockup</title><h1>Settings</h1><p id=v>One"
 CAUTION = "Do not type anything private into this page"
+ASKED = 8000  # arty itself waits up to 5 seconds for its test frames.
 WIDTHS = pytest.mark.parametrize("width", [390, 1360])
 
 
@@ -85,7 +86,7 @@ def test_an_unclear_answer_asks_first(mockup: Page, tested: str, control: str) -
     answers(mockup, tested, control)
     mockup.goto("/d/mockup")
     show = mockup.get_by_role("button", name="Show anyway")
-    expect(show).to_be_visible()
+    expect(show).to_be_visible(timeout=ASKED)
     expect(mockup.get_by_text(CAUTION)).to_be_hidden()
     assert not asked and mockup.locator(".stage iframe").count() == 0
     show.click()
@@ -118,7 +119,7 @@ def test_lost_requests_are_no_proof(mockup: Page, losses: int) -> None:
     mockup.route("**/health", lose)
     mockup.route("**/page/check/refused", lose)
     mockup.goto("/d/mockup")
-    expect(mockup.get_by_role("button", name="Show anyway")).to_be_visible()
+    expect(mockup.get_by_role("button", name="Show anyway")).to_be_visible(timeout=ASKED)
     assert len(lost) == losses
 
 
@@ -129,7 +130,7 @@ def test_only_the_test_frame_is_heard(mockup: Page) -> None:
     mockup.route("**/page/check/index.html", silent)
     mockup.add_init_script(f"if (top === self) setInterval(() => postMessage({BLOCKED}, '*'), 50)")
     mockup.goto("/d/mockup")
-    expect(mockup.get_by_role("button", name="Show anyway")).to_be_visible(timeout=8000)
+    expect(mockup.get_by_role("button", name="Show anyway")).to_be_visible(timeout=ASKED)
 
 
 def test_show_anyway_takes_a_new_address(mockup: Page) -> None:
@@ -142,7 +143,7 @@ def test_show_anyway_takes_a_new_address(mockup: Page) -> None:
     answers(mockup, SENT, SENT)
     mockup.route("**/docs/mockup?html=1", stale)
     mockup.goto("/d/mockup")
-    mockup.get_by_role("button", name="Show anyway").click()
+    mockup.get_by_role("button", name="Show anyway").click(timeout=ASKED)
     expect(mockup.frame_locator(".stage iframe").locator("h1")).to_have_text("Settings")
 
 
@@ -233,3 +234,52 @@ def test_the_tools_fit_a_page(mockup: Page) -> None:
     with mockup.expect_download() as download:
         mockup.get_by_label("Download HTML").click()
     assert download.value.suggested_filename == "mockup.html"
+
+
+@WIDTHS
+def test_dropping_the_files_of_an_older_version(mockup: Page, server: Server, width: int) -> None:  # noqa: F811
+    mockup.set_viewport_size({"width": width, "height": 800})
+    label = "Drop the files of this version"
+    comment = {"version": 1, "body": "Too large", "request_id": "dropping"}
+    assert server.agent("POST", "/docs/mockup/threads", comment)[0] == 201
+    publish(server.agent, HTML.replace("One", "Two"), 1)
+    mockup.goto("/d/mockup")
+    expect(mockup.locator(".stage iframe")).to_be_visible()
+    expect(mockup.get_by_label(label)).to_have_count(0)
+    mockup.goto("/d/mockup?version=1")
+    expect(mockup.locator(".stage iframe")).to_be_visible()
+    if width == 390:
+        mockup.get_by_label("Document menu").click()
+    mockup.once("dialog", lambda dialog: dialog.dismiss())
+    mockup.get_by_label(label).click()
+    assert server.agent("GET", "/docs/mockup?version=1")[1]["files"]
+    if width == 390:
+        mockup.get_by_label("Document menu").click()
+    mockup.once("dialog", lambda dialog: dialog.accept())
+    mockup.get_by_label(label).click()
+    expect(mockup.get_by_text("The files of this version were dropped")).to_be_visible()
+    assert server.agent("GET", "/docs/mockup?version=1")[1]["files"] == {}
+    if width == 390:
+        mockup.get_by_label("Document menu").click()
+    for gone in (label, "Open HTML source", "Download HTML"):
+        expect(mockup.get_by_label(gone)).to_be_hidden()
+    expect(mockup.locator("iframe")).to_have_count(0)
+    expect(mockup.get_by_label("Delete document")).to_be_visible()
+    if width == 390:
+        mockup.get_by_label("Document menu").click()
+    mockup.get_by_role("button", name="Comments", exact=True).click()
+    expect(mockup.locator(".panel")).to_contain_text("Too large")
+
+
+def test_files_dropped_while_the_page_loads(mockup: Page, server: Server) -> None:  # noqa: F811
+    publish(server.agent, HTML.replace("One", "Two"), 1)
+    answers(mockup, SENT, SENT)
+    mockup.goto("/d/mockup?version=1")
+    show = mockup.get_by_role("button", name="Show anyway")
+    expect(show).to_be_visible(timeout=ASKED)
+    status = mockup.evaluate(
+        "fetch('/api/v1/docs/mockup/versions/1/files', {method: 'DELETE'}).then(r => r.status)"
+    )
+    assert status == 204
+    show.click()
+    expect(mockup.get_by_text("The files of this version were dropped")).to_be_visible()

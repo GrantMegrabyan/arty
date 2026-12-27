@@ -1,6 +1,7 @@
 import io
 import json
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +52,10 @@ class Client:
         started: list[Any] = []
         answer = b"".join(self.app(environ, lambda *given: started.extend(given)))  # type: ignore[arg-type]
         status, headers = started
-        if dict(headers).get("Content-Type") == "text/plain; charset=utf-8":
+        if dict(headers).get("Content-Type") in (
+            "text/plain; charset=utf-8",
+            "application/octet-stream",
+        ):
             return int(status[:3]), answer, dict(headers)
         return int(status[:3]), json.loads(answer) if answer else None, dict(headers)
 
@@ -75,7 +79,7 @@ class Client:
             for table in (
                 *("people", "sessions", "agents", "tokens"),
                 *("docs", "versions", "threads", "comments", "events"),
-                *("files", "version_files"),
+                *("files", "version_files", "uploads"),
             )
         ]
 
@@ -86,6 +90,11 @@ class Api:
 
     def __call__(self, method: str, path: str, body: object = None) -> tuple[int, Any]:
         return self.client.request(method, path, body, **self.credential)[:2]
+
+    def upload(self, data: bytes, file_hash: str | None = None) -> tuple[int, Any]:
+        path = f"/files/{file_hash or sha256(data).hexdigest()}"
+        media = "application/octet-stream"
+        return self.client.request("PUT", path, data, content_type=media, **self.credential)[:2]
 
     def publish(
         self, doc: str, markdown: object = "Text", base: object = 0, title: object = "Title"

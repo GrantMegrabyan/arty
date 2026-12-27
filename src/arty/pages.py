@@ -9,7 +9,6 @@ from pathlib import Path
 from arty import docs
 
 INDEX = "index.html"
-MAX_HTML = 1024 * 1024
 KEY_LIFE = 12 * 60 * 60
 KEY = re.compile("([a-z0-9-]{1,80})[.]([0-9]{1,18})[.]([0-9]{1,18})[.]([0-9a-f]{64})")
 SITE = Path(__file__).with_name("site")
@@ -56,10 +55,11 @@ def named_in(key: str) -> tuple[str, int] | None:
     return (found[1], int(found[2])) if found and docs.valid_id(found[1]) else None
 
 
-def headers(base_url: str, key: str) -> dict[str, str]:
+def headers(base_url: str, key: str, media: str) -> dict[str, str]:
+    """The same for every file, since an SVG picture is a document with scripts too."""
     own = f"{base_url}/page/{key}/"
     return {
-        "Content-Type": "text/html; charset=utf-8",
+        "Content-Type": media,
         "Content-Security-Policy": (
             f"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' {own}; "
             f"style-src 'unsafe-inline' {own}; img-src data: blob: {own}; font-src data: {own}; "
@@ -87,6 +87,10 @@ def check(name: str, base_url: str) -> tuple[bytes, dict[str, str]]:
         "Referrer-Policy": "no-referrer",
         **({"Connection-Allowlist": f'("{allowed}")'} if name == "index.html" else {}),
     }
+
+
+def served(name: str, data: bytes) -> bytes:
+    return with_storage(data.decode()) if name.endswith(".html") else data
 
 
 def with_storage(html: str) -> bytes:

@@ -19,6 +19,7 @@ dev = [
     "mypy",
     "playwright>=1.66.1",
     "pytest",
+    "pytest-xdist>=3.9.0",
     "ruff",
     "types-pygments",
 ]
@@ -37,7 +38,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-config --strict-markers"
+addopts = "--strict-config --strict-markers -n auto --dist loadgroup"
 filterwarnings = ["error"]
 
 [tool.ruff]

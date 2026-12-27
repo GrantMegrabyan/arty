@@ -87,6 +87,12 @@ MIGRATIONS: Sequence[Migration] = (
         " FOREIGN KEY (doc_id, n) REFERENCES versions (doc_id, n))",
         "CREATE INDEX version_files_by_hash ON version_files (hash)",
     ),
+    (
+        "CREATE TABLE uploads (hash TEXT NOT NULL REFERENCES files (hash),"
+        " person_id INTEGER REFERENCES people (id), agent_id INTEGER REFERENCES agents (id),"
+        " created_at TEXT NOT NULL, UNIQUE (hash, person_id), UNIQUE (hash, agent_id),"
+        " CHECK ((person_id IS NULL) <> (agent_id IS NULL)))",
+    ),
 )
 
 

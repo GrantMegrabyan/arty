@@ -6,6 +6,7 @@ import time
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +41,11 @@ def label(route: Route) -> str:
 def send(client: Client, route: Route, **given: Any) -> tuple[int, Any, dict[str, str]]:
     body = {"password": PASSWORD, "agent": "builder", "title": "New", "markdown": "New", "base": 1}
     body |= {"version": 1, "line": 1, "body": "New", "request_id": "new", "resolved": True}
-    return client.request(route.method, route.path.replace("{id}", "1"), body, **given)
+    path = route.path.replace("{id}", "1").replace("{n}", "1")
+    if route.media_type != "application/json":
+        path = path.replace("{sha256}", sha256(b"New").hexdigest())
+        return client.request(route.method, path, b"New", content_type=route.media_type, **given)
+    return client.request(route.method, path, body, **given)
 
 
 def test_who_may_do_what() -> None:
@@ -51,10 +56,12 @@ def test_who_may_do_what() -> None:
         "GET /tokens": "OWNER",
         "POST /tokens": "OWNER",
         "DELETE /tokens/{id}": "OWNER",
+        "PUT /files/{sha256}": "BOTH",
         "PUT /docs/{id}": "BOTH",
         "GET /docs": "BOTH",
         "GET /docs/{id}": "BOTH",
         "GET /docs/{id}/versions": "BOTH",
+        "DELETE /docs/{id}/versions/{n}/files": "OWNER",
         "DELETE /docs/{id}": "OWNER",
         "POST /docs/{id}/threads": "BOTH",
         "GET /threads/{id}": "BOTH",

@@ -1,13 +1,13 @@
-import hashlib
 import json
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Mapping
 from http import HTTPStatus
 from typing import Any
 
-from arty import events, threads
-from arty.access import Caller, Refused, by, moment
+from arty import events, files, threads
+from arty.access import Caller, Refused, by, moment, not_found
 from arty.carry import find_edits
 from arty.render import blocks
 
@@ -49,10 +49,14 @@ def publish(
     markdown: str,
     base: int,
     author: Caller,
-    files: dict[str, bytes] | None = None,
+    sent: Mapping[str, bytes | str] | None = None,
 ) -> tuple[int, bool, dict[str, list[str]]]:
-    kind = "markdown" if files is None else "page"
-    hashes = {name: hashlib.sha256(data).hexdigest() for name, data in (files or {}).items()}
+    """Of the files sent, bytes are what is in one, and a string is the hash of an upload."""
+    kind = "markdown" if sent is None else "page"
+    hashes = {
+        name: files.digest(file) if isinstance(file, bytes) else file
+        for name, file in (sent or {}).items()
+    }
     known = {}
     before = find_latest(db, doc_id)
     if before and before[0] == base:
@@ -77,7 +81,10 @@ def publish(
                 f"The latest version is {latest}, and this was made from {base}.",
                 {"latest": latest},
             )
-        now, search = moment(), "\n".join((title, markdown, *texts(files))).casefold()
+        files.remove_expired(db)
+        room = files.used(db) if sent else 0
+        html = files.take(db, sent, hashes, author) if sent else []
+        now, search = moment(), "\n".join((title, markdown, *html)).casefold()
         db.execute(
             "INSERT INTO docs (id, title, latest, created_at, updated_at, search)"
             " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title,"
@@ -95,23 +102,16 @@ def publish(
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (doc_id, latest + 1, title, markdown, *author.author, now, json.dumps(edits), kind),
         )
-        for position, (name, data) in enumerate((files or {}).items()):
-            db.execute(
-                "INSERT INTO files (hash, data, created_at) VALUES (?, ?, ?)"
-                " ON CONFLICT DO NOTHING",
-                (hashes[name], data, now),
-            )
+        for position, (name, file_hash) in enumerate(hashes.items()):
             db.execute(
                 "INSERT INTO version_files (doc_id, n, name, hash, position)"
                 " VALUES (?, ?, ?, ?, ?)",
-                (doc_id, latest + 1, name, hashes[name], position),
+                (doc_id, latest + 1, name, file_hash, position),
             )
+        if sent:
+            files.check_room(db, room)
         events.record(db, "published", now, author, doc_id, version=latest + 1)
     return latest + 1, latest == 0, moved
-
-
-def texts(files: dict[str, bytes] | None) -> list[str]:
-    return [data.decode() for data in (files or {}).values()]
 
 
 def find_files(db: sqlite3.Connection, doc_id: str, version: int) -> dict[str, str]:
@@ -183,9 +183,9 @@ def read(db: sqlite3.Connection, doc_id: str, version: int | None) -> dict[str, 
         if row is None:
             return None
         title, n, latest, at, markdown, kind, *author = row
-        files = find_files(db, doc_id, n)
+        hashes = find_files(db, doc_id, n)
         listed = threads.of_doc(db, doc_id, None if n == latest else n)
-    listed_files = {name: {"sha256": file_hash} for name, file_hash in files.items()}
+    listed_files = {name: {"sha256": file_hash} for name, file_hash in hashes.items()}
     return {
         "id": doc_id,
         "title": title,
@@ -217,14 +217,36 @@ def delete(db: sqlite3.Connection, doc_id: str, author: Caller) -> bool:
             "SELECT DISTINCT hash FROM version_files WHERE doc_id = ?", (doc_id,)
         ).fetchall()
         db.execute("DELETE FROM version_files WHERE doc_id = ?", (doc_id,))
-        db.executemany(
-            "DELETE FROM files WHERE hash = ?1"
-            " AND NOT EXISTS (SELECT 1 FROM version_files WHERE hash = ?1)",
-            hashes,
-        )
+        files.remove_unused(db, hashes)
         db.execute("DELETE FROM versions WHERE doc_id = ?", (doc_id,))
         deleted = db.execute("DELETE FROM docs WHERE id = ?", (doc_id,)).rowcount == 1
         if deleted:
             events.delete_all(db, doc_id)
             events.record(db, "deleted", moment(), author, doc_id)
         return deleted
+
+
+def drop_files(db: sqlite3.Connection, doc_id: str, version: int, author: Caller) -> None:
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT latest, kind FROM docs JOIN versions ON doc_id = id WHERE id = ? AND n = ?",
+            (doc_id, version),
+        ).fetchone()
+        if row is None:
+            raise not_found("version")
+        latest, kind = row
+        if kind == "markdown" or version == latest:
+            raise Refused(
+                HTTPStatus.UNPROCESSABLE_ENTITY,
+                "invalid",
+                "Only an older version of an HTML page can lose its files.",
+            )
+        named = (doc_id, version)
+        hashes = db.execute(
+            "SELECT DISTINCT hash FROM version_files WHERE doc_id = ? AND n = ?", named
+        ).fetchall()
+        if hashes:
+            db.execute("DELETE FROM version_files WHERE doc_id = ? AND n = ?", named)
+            files.remove_unused(db, hashes)
+            events.record(db, "files_dropped", moment(), author, doc_id, version=version)

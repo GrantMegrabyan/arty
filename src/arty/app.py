@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl
 
-from arty import access, db, docs, feed, pages, threads
+from arty import access, db, docs, feed, files, pages, threads
 from arty.access import Caller, Refused, Who
 from arty.render import Limits, render
 
@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 API = "/api/v1"
 MAX_BODY = 64 * 1024
 MAX_JSON_BYTES_PER_BYTE = 6
-MAX_DOCUMENT_BODY = MAX_JSON_BYTES_PER_BYTE * max(docs.MAX_MARKDOWN, pages.MAX_HTML) + MAX_BODY
+MAX_DOCUMENT_BODY = MAX_JSON_BYTES_PER_BYTE * max(docs.MAX_MARKDOWN, files.MAX_TEXT) + MAX_BODY
 MAX_COMMENT_BODY = MAX_JSON_BYTES_PER_BYTE * threads.MAX_COMMENT + MAX_BODY
 MAX_LIST = 200
 MAX_QUERY = 200
@@ -54,6 +54,7 @@ class Call:
     cookie: str
     path: dict[str, str]
     body: dict[str, object]
+    data: bytes
     query: dict[str, str]
     sign_in: access.SignIn
     base_url: str
@@ -70,18 +71,17 @@ class Call:
         sized(name, value, most)
         return value
 
-    def files(self) -> dict[str, bytes] | None:
+    def files(self) -> dict[str, bytes | str] | None:
         if "files" not in self.body:
             return None
         if "markdown" in self.body:
             raise invalid("Send either markdown or files, not both.")
-        files = self.body["files"]
-        if not isinstance(files, dict) or list(files) != [pages.INDEX]:
-            raise invalid(f"files must have {pages.INDEX} and nothing else.")
-        html = files[pages.INDEX]
-        if not isinstance(html, str):
-            raise invalid(f"{pages.INDEX} must be a string.")
-        return {pages.INDEX: sized(pages.INDEX, html, pages.MAX_HTML)}
+        named = self.body["files"]
+        if not isinstance(named, dict) or pages.INDEX not in named:
+            raise invalid(f"files must have {pages.INDEX}.")
+        if len(named) > files.MAX_FILES:
+            raise invalid(f"files must have {files.MAX_FILES} files or fewer.")
+        return {name: sent_file(name, file) for name, file in named.items()}
 
     def comment(self) -> tuple[str, str]:
         request_id = self.sized_text("request_id", MAX_BODY)
@@ -124,6 +124,7 @@ class Route:
     who: Who
     handle: Callable[[Call], Answer]
     max_body: int = MAX_BODY
+    media_type: str = "application/json"
 
     def match(self, method: str, path: str) -> dict[str, str] | None:
         pattern = API + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", self.path)
@@ -139,6 +140,31 @@ def sized(name: str, value: str, most: int) -> bytes:
     if len(data) > most:
         raise too_large()
     return data
+
+
+def sent_file(name: str, file: object) -> bytes | str:
+    if not files.valid_name(name):
+        raise invalid(
+            f"A file's name must be 1 to {files.MAX_NAME} of a-z, 0-9, ., _ and -, with / for"
+            f" folders, and end in one of {', '.join(files.TYPES)}."
+        )
+    if isinstance(file, dict) and list(file) == ["sha256"] and files.valid_hash(file["sha256"]):
+        return str(file["sha256"])
+    kind = files.type_of(name)
+    if not isinstance(file, str) or not kind or not kind.text:
+        text = "its text or " if kind and kind.text else ""
+        raise invalid(f'{name} must be {text}{{"sha256": "…"}} with the hash of an upload.')
+    return sized(name, file, files.MAX_TEXT)
+
+
+def upload(call: Call) -> Answer:
+    file_hash = call.path["sha256"]
+    if not files.valid_hash(file_hash):
+        raise invalid("The address must end in the SHA-256 of the file, as 64 of 0-9 and a-f.")
+    if not files.matches(call.data, file_hash):
+        raise invalid("The file does not have this SHA-256.")
+    files.upload(call.db, file_hash, call.data, call.caller)
+    return Answer(HTTPStatus.NO_CONTENT)
 
 
 def sign_in(call: Call) -> Answer:
@@ -178,8 +204,8 @@ def revoke_token(call: Call) -> Answer:
 
 def publish(call: Call) -> Answer:
     doc_id, title = call.path["id"], call.text("title")
-    files = call.files()
-    markdown = call.sized_text("markdown", docs.MAX_MARKDOWN) if files is None else ""
+    sent = call.files()
+    markdown = call.sized_text("markdown", docs.MAX_MARKDOWN) if sent is None else ""
     base = call.whole_number("base")
     if not docs.valid_id(doc_id):
         raise invalid(
@@ -190,7 +216,7 @@ def publish(call: Call) -> Answer:
             f"title must be 1 to {docs.MAX_TITLE} characters, on one line"
             " and with something that can be seen."
         )
-    version, new, moved = docs.publish(call.db, doc_id, title, markdown, base, call.caller, files)
+    version, new, moved = docs.publish(call.db, doc_id, title, markdown, base, call.caller, sent)
     status = HTTPStatus.CREATED if new else HTTPStatus.OK
     return Answer(status, call.with_url({"id": doc_id, "version": version, "threads": moved}))
 
@@ -249,7 +275,7 @@ def read_doc(call: Call) -> Answer:
         del doc["markdown"]
     if html != "0":
         render_comments(doc["threads"])
-    if doc["kind"] == "page" and call.caller.kind == "person":
+    if doc.get("files") and call.caller.kind == "person":
         key = call.keys.make(doc["id"], doc["version"], docs.hashes_of(doc))
         doc["page_url"] = f"{call.base_url}/page/{key}/{pages.INDEX}"
     return Answer(HTTPStatus.OK, call.with_url(doc))
@@ -262,9 +288,12 @@ def read_file(call: Call, version: int, output: str) -> Answer:
     data = docs.read_file(call.db, doc_id, version, name)
     if data is None:
         raise access.not_found("file")
-    headers = {"Content-Type": "text/plain; charset=utf-8"}
-    if output == "download":
-        headers["Content-Disposition"] = f'attachment; filename="{doc_id}.html"'
+    kind = files.type_of(name)
+    text = kind is not None and kind.text
+    headers = {"Content-Type": "text/plain; charset=utf-8" if text else "application/octet-stream"}
+    if output == "download" or not text:
+        saved_as = f"{doc_id}.html" if name == pages.INDEX else name.rpartition("/")[2]
+        headers["Content-Disposition"] = f'attachment; filename="{saved_as}"'
     return Answer(HTTPStatus.OK, data, headers)
 
 
@@ -285,6 +314,13 @@ def list_versions(call: Call) -> Answer:
 def delete_doc(call: Call) -> Answer:
     if not docs.delete(call.db, call.path["id"], call.caller):
         raise access.not_found("document")
+    return Answer(HTTPStatus.NO_CONTENT)
+
+
+def drop_files(call: Call) -> Answer:
+    if not re.fullmatch("[0-9]{1,18}", call.path["n"]):
+        raise access.not_found("version")
+    docs.drop_files(call.db, call.path["id"], int(call.path["n"]), call.caller)
     return Answer(HTTPStatus.NO_CONTENT)
 
 
@@ -336,10 +372,16 @@ ROUTES: Sequence[Route] = (
     Route("GET", "/tokens", Who.OWNER, list_tokens),
     Route("POST", "/tokens", Who.OWNER, make_token),
     Route("DELETE", "/tokens/{id}", Who.OWNER, revoke_token),
+    Route(
+        *("PUT", "/files/{sha256}", Who.BOTH, upload),
+        max_body=files.MAX_FILE,
+        media_type="application/octet-stream",
+    ),
     Route("PUT", "/docs/{id}", Who.BOTH, publish, MAX_DOCUMENT_BODY),
     Route("GET", "/docs", Who.BOTH, list_docs),
     Route("GET", "/docs/{id}", Who.BOTH, read_doc),
     Route("GET", "/docs/{id}/versions", Who.BOTH, list_versions),
+    Route("DELETE", "/docs/{id}/versions/{n}/files", Who.OWNER, drop_files),
     Route("DELETE", "/docs/{id}", Who.OWNER, delete_doc),
     Route("POST", "/docs/{id}/threads", Who.BOTH, start_thread, MAX_COMMENT_BODY),
     Route("GET", "/threads/{id}", Who.BOTH, read_thread),
@@ -418,9 +460,12 @@ def respond(
             cookie, headers = access.session_cookie(environ), {}
             if caller.kind == "person" and access.renew_session(connection, cookie):
                 headers = access.set_cookie(cookie)
-            body = {} if method == "GET" else read_body(environ, route.max_body)
+            data = b"" if method == "GET" else read_body(environ, route)
+            body = read_json(data) if data and route.media_type == "application/json" else {}
             query = read_query(environ)
-            call = Call(connection, caller, cookie, parts, body, query, checker, base_url, keys)
+            call = Call(
+                connection, caller, cookie, parts, body, data, query, checker, base_url, keys
+            )
             answer = route.handle(call)
             return Answer(answer.status, answer.body, {**headers, **answer.headers})
     raise access.not_found("page")
@@ -433,7 +478,8 @@ def page(environ: "WSGIEnvironment", database: Path, base_url: str, keys: pages.
         doc_id, version = linked
         address = f"{base_url}/d/{doc_id}?version={version}"
         return Answer(HTTPStatus.SEE_OTHER, b"", {"Location": address})
-    if opened != "iframe":
+    kind = files.type_of(name)
+    if opened != (kind.wanted_as if kind else "iframe"):
         raise Refused(HTTPStatus.FORBIDDEN, "forbidden", "A page is shown only inside arty.")
     if key == "check" and name in pages.CHECKS:
         return Answer(HTTPStatus.OK, *pages.check(name, base_url))
@@ -446,10 +492,9 @@ def page(environ: "WSGIEnvironment", database: Path, base_url: str, keys: pages.
         if not keys.opens(key, docs.find_files(connection, *named)):
             raise access.not_found("page")
         data = docs.read_file(connection, *named, name)
-    if data is None:
+    if data is None or kind is None:
         raise access.not_found("page")
-    html = pages.with_storage(data.decode())
-    return Answer(HTTPStatus.OK, html, pages.headers(base_url, key))
+    return Answer(HTTPStatus.OK, pages.served(name, data), pages.headers(base_url, key, kind.media))
 
 
 def health(database: Path) -> Answer:
@@ -465,17 +510,25 @@ def read_query(environ: "WSGIEnvironment") -> dict[str, str]:
         raise bad_request("The part of the address after ? is not valid.") from None
 
 
-def read_body(environ: "WSGIEnvironment", max_body: int) -> dict[str, object]:
+def read_body(environ: "WSGIEnvironment", route: Route) -> bytes:
     length = int(environ.get("CONTENT_LENGTH") or 0)
     if length == 0 and environ["REQUEST_METHOD"] == "DELETE":
-        return {}
+        return b""
     media_type = environ.get("CONTENT_TYPE", "").partition(";")[0].strip().lower()
-    if media_type != "application/json":
-        raise bad_request("Send JSON, with the header Content-Type: application/json.")
-    if length > max_body:
+    if media_type != route.media_type:
+        what = "JSON" if route.media_type == "application/json" else "the file itself"
+        raise bad_request(f"Send {what}, with the header Content-Type: {route.media_type}.")
+    if length > route.max_body:
         raise too_large()
+    data: bytes = environ["wsgi.input"].read(length)
+    if not data and route.media_type == "application/json":
+        raise bad_request("This is not JSON.")
+    return data
+
+
+def read_json(data: bytes) -> dict[str, object]:
     try:
-        body = json.loads(environ["wsgi.input"].read(length))
+        body = json.loads(data)
     except (ValueError, RecursionError):
         raise bad_request("This is not JSON.") from None
     if not isinstance(body, dict):

@@ -7,17 +7,22 @@ import re
 import signal
 import sqlite3
 import sys
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
 import waitress
 
-from arty import access, db
+from arty import access, db, files
 from arty.app import MAX_DOCUMENT_BODY, create_app
 
 THREADS = 2 * (access.MAX_WAITING + 1)
 MAX_REQUEST = MAX_DOCUMENT_BODY + 1
+SWEEP_EVERY = 60 * 60
+
+log = logging.getLogger(__name__)
 
 
 def main() -> None:
@@ -68,6 +73,7 @@ def serve() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     with open_database() as database:
+        threading.Thread(target=keep_sweeping, args=(database,), daemon=True).start()
         waitress.serve(
             create_app(database, base_url),
             host=host,
@@ -75,6 +81,16 @@ def serve() -> None:
             threads=THREADS,
             max_request_body_size=MAX_REQUEST,
         )
+
+
+def keep_sweeping(database: Path) -> None:
+    while True:
+        try:
+            with closing(db.connect(database)) as connection:
+                files.sweep(connection)
+        except sqlite3.Error:
+            log.exception("The uploads nobody uses could not be removed")
+        time.sleep(SWEEP_EVERY)
 
 
 def owner() -> None:

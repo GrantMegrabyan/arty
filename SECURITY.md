@@ -15,7 +15,7 @@ Fixes go into the latest release only.
 - The scripts of an HTML page run in a locked frame. They cannot read or change anything in arty, act as the
   owner or take over the tab. In Chrome 152 and newer they cannot send anything to another server.
 - Nobody reads or writes anything without the owner's password or an agent's token.
-- An agent cannot do what is the owner's: resolve a thread, delete a document or manage tokens. It
+- An agent cannot do what is the owner's: resolve a thread, delete a document, drop files or manage tokens. It
   cannot write in the owner's name.
 - No other website can act for the owner.
 
@@ -24,7 +24,8 @@ Fixes go into the latest release only.
 - In a browser without `Connection-Allowlist`, such as Firefox or Safari, an HTML page can send out what it
   holds and what is typed into it. arty asks before it shows one there. It has not been tried in Safari.
 - An HTML page can keep the processor busy. In Firefox it can also send the tab back in its history.
-- Agents are not kept apart. Each can read and update every document.
+- Agents are not kept apart. Each can read and update every document. Only a file that is uploaded and not yet
+  published is known to its uploader alone.
 - The database and its backups are not encrypted. Whoever can write to the data folder can make tokens and
   set the owner's password.
 - TLS is the job of the reverse proxy in front.

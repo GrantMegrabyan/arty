@@ -1,12 +1,15 @@
 import re
 import sqlite3
 import subprocess
+import sys
 import tomllib
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 from conftest import PASSWORD, Api, Client, set_owner
+from test_html import get
 
 from arty import access, db
 from arty.access import Who
@@ -14,6 +17,7 @@ from arty.app import API, ROUTES
 
 ROOT = Path(__file__).parent.parent
 RELEASED = sorted((ROOT / "tests" / "released").glob("*.sql"))
+WITHOUT_PAGE = ("0.1.0-5", "0.7.0-6")
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 
 
@@ -65,19 +69,38 @@ def test_the_api_page_has_every_route() -> None:
 
 
 def test_every_schema_so_far_has_a_released_database() -> None:
-    numbers = {int(file.stem.partition("-")[2]) for file in RELEASED}
+    numbers = {int(file.stem.rpartition("-")[2]) for file in RELEASED}
     assert len(db.MIGRATIONS) in numbers or "## Unreleased" in read("CHANGELOG.md")
 
 
 @pytest.mark.parametrize("released", RELEASED, ids=lambda file: file.stem)
-def test_a_released_database_opens_with_its_threads(
+def test_a_released_database_opens_with_what_it_holds(
     released: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    listed = open_released(released.read_text(), tmp_path, monkeypatch)
+    # The first databases of these schemas were made without a page.
+    assert ("settings-page" in listed) == (released.stem not in WITHOUT_PAGE)
+
+
+def test_the_next_released_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    made = subprocess.run(
+        [sys.executable, "tests/release_data.py"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert f"PRAGMA user_version={len(db.MIGRATIONS)};" in made
+    assert "settings-page" in open_released(made, tmp_path, monkeypatch)
+
+
+def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Upgrades the database, checks what is in it and returns the ids of its documents."""
     monkeypatch.setattr(access, "SECONDS_PER_PASSWORD", 0.0)
     monkeypatch.setattr(access, "SCRYPT_COST", (2, 8, 1))
     path, fresh = tmp_path / "arty.db", tmp_path / "fresh.db"
     with closing(sqlite3.connect(path)) as connection:
-        connection.executescript(released.read_text())
+        connection.executescript(sql)
     db.upgrade(path)
     db.upgrade(fresh)
     with closing(db.connect(path)) as old, closing(db.connect(fresh)) as new:
@@ -87,8 +110,11 @@ def test_a_released_database_opens_with_its_threads(
     client = Client(path)
     owner = Api(client, cookie=client.sign_in())
 
-    [doc] = owner("GET", "/docs")[1]["docs"]
-    assert (doc["id"], doc["version"], doc["open"]) == ("cache-design", 2, 4)
+    listed = {doc["id"]: (doc["version"], doc["open"]) for doc in owner("GET", "/docs")[1]["docs"]}
+    assert listed.pop("cache-design") == (2, 4)
+    if listed:
+        assert listed == {"settings-page": (2, 1)}
+        read_page(client, owner)
     threads = owner("GET", "/docs/cache-design")[1]["threads"]
     assert [
         (thread["now"]["state"], thread["resolved"], [c["body"] for c in thread["comments"]])
@@ -100,8 +126,25 @@ def test_a_released_database_opens_with_its_threads(
         ("document", False, ["Thank you."]),
         ("same", True, ["Done."]),
     ]
-    kinds = [event["type"] for event in owner("GET", "/events")[1]["events"]]
+    events = owner("GET", "/events")[1]["events"]
+    kinds = [event["type"] for event in events if event["doc"]["id"] == "cache-design"]
     assert sorted(kinds) == sorted(["published"] * 2 + ["comment"] * 6 + ["resolved"])
+    return ["cache-design", *listed]
+
+
+def read_page(client: Client, owner: Api) -> None:
+    for version, text in ((1, b"One"), (2, b"Two")):
+        address = f"/docs/settings-page?version={version}"
+        doc = owner("GET", address)[1]
+        assert (doc["kind"], doc["title"], doc["version"]) == ("page", "Settings page", version)
+        for name, file in doc["files"].items():
+            source = owner("GET", f"{address}&format=raw&file={name}")[1]
+            assert sha256(source).hexdigest() == file["sha256"]
+        status, shown, _ = get(client, doc["page_url"])
+        assert status == 200 and shown.endswith(b"<h1>Settings</h1><p>" + text)
+        [thread] = doc["threads"]
+        assert [comment["body"] for comment in thread["comments"]] == ["Larger, please."]
+        assert thread["written_on"]["version"] == 1
 
 
 def test_the_sample_unit_starts_arty() -> None:

@@ -41,7 +41,8 @@ every agent can read it, and every version is kept.
 
 ## Publish a mockup
 
-To show how something looks, publish one HTML file of up to 1 MiB as `files` in place of `markdown`:
+To show how something looks, publish an HTML page as `files` in place of `markdown`. One file of up to 1 MiB is enough
+for most:
 
 ```sh
 jq -n --rawfile page mockup.html '{title: "Settings page", files: {"index.html": $page}, base: 0}' |
@@ -49,13 +50,37 @@ jq -n --rawfile page mockup.html '{title: "Settings page", files: {"index.html":
     "$ARTY_URL/api/v1/docs/settings-page"
 ```
 
-- **Put everything into the file:** styles and scripts inline, pictures and fonts as `data:` addresses. Nothing
-  loads from another server, so no web fonts and no CDN.
+- **Put everything into the file,** with styles and scripts inline and pictures and fonts as `data:`
+  addresses, or send more files as below. Nothing loads from another server, so no web fonts and no CDN.
 - **Scripts run,** and so do forms a script handles, `#` addresses and `localStorage`, which is empty again
   after each load. `fetch`, `alert`, pop-ups, downloads, frames and links to other sites do not work.
 - **The id stays a page.** Use another id for Markdown.
 - **Comments are on the whole page,** so `quote` is `null`. To get the source of the latest version, use
   `"$ARTY_URL/api/v1/docs/settings-page?format=raw"`.
+
+### Several files
+
+Text goes into `files` as it is. Upload a picture or a font first, and name it by its SHA-256:
+
+```sh
+hash=$(sha256sum logo.png | cut -d' ' -f1)
+curl -sS --fail-with-body -X PUT -H "Authorization: Bearer $ARTY_TOKEN" \
+  -H "Content-Type: application/octet-stream" --data-binary @logo.png "$ARTY_URL/api/v1/files/$hash"
+jq -n --rawfile page index.html --rawfile more more.html --rawfile script app.js --arg logo "$hash" \
+  '{title: "Shop", base: 0, files: {"index.html": $page, "more.html": $more, "js/app.js": $script,
+    "img/logo.png": {sha256: $logo}}}' |
+  curl -sS -X PUT -H "Authorization: Bearer $ARTY_TOKEN" --json @- "$ARTY_URL/api/v1/docs/shop"
+```
+
+- **`index.html` is the start,** and links such as `<a href="more.html">` lead to the other pages. Use relative
+  addresses, without a `/` at the start.
+- **Names** have only `a-z`, `0-9`, `.`, `_`, `-` and `/`, and end in `html`, `css`, `js`, `json`, `svg`,
+  `png`, `jpg`, `webp`, `gif` or `woff2`. Put data into a script, because a page cannot load a `json` file.
+- **Every version names all its files.** A file you have published needs no second upload. If the answer is 422
+  with `missing`, upload those and send the request again.
+- **Limits:** 1 MiB for a file sent as text, 5 MiB for an upload, 100 files and 30 MiB for a version. An upload
+  that no version names is gone after a day.
+- **Status 507** means that there is no room for more files. Tell the person, who can drop those of old versions.
 
 ## Update
 

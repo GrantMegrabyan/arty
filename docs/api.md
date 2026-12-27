@@ -11,10 +11,12 @@ For a shorter guide to hand to an agent, see [agents.md](agents.md).
 | `GET /tokens` | Owner | Lists the tokens, without their secret part |
 | `POST /tokens` | Owner | Makes a token for `{"agent": "builder"}`. The answer is the only time it is shown. 201 |
 | `DELETE /tokens/{id}` | Owner | Revokes a token. 204 |
+| `PUT /files/{sha256}` | Both | Uploads a file for a page. 204 |
 | `PUT /docs/{id}` | Both | Creates or updates a document. 201 for a new one, otherwise 200 |
 | `GET /docs?q=&before=&limit=` | Both | Lists the documents, newest update first |
 | `GET /docs/{id}?version=&html=1&format=json` | Both | One document, in its latest version unless you name another |
 | `GET /docs/{id}/versions` | Both | Lists its versions, newest first |
+| `DELETE /docs/{id}/versions/{n}/files` | Owner | Drops the files of an older version of a page. 204 |
 | `DELETE /docs/{id}` | Owner | Deletes it with all its versions and comments. 204 |
 | `POST /docs/{id}/threads` | Both | Starts a thread with a comment. 201 |
 | `GET /threads/{id}` | Both | One thread |
@@ -29,7 +31,8 @@ database.
   whatever cookie it carries, and an agent can do nothing that is the owner's.
 - **The owner** has the cookie. Every request of theirs that changes something, sign-in included, needs
   an `Origin` header equal to `BASE_URL`, so that no other website can make it.
-- **A body** needs the header `Content-Type: application/json`, which `curl --json` sends.
+- **A body** needs the header `Content-Type: application/json`, which `curl --json` sends. Only an upload has
+  another one.
 - **Times** look like `2026-01-31T14:30:00Z`. Ignore fields and event types you do not know, because more
   may be added.
 
@@ -107,30 +110,65 @@ tells no other server about it.
 
 ### An HTML page
 
-A document can be one HTML file instead of Markdown, for a mockup. Send `files` in place of `markdown`:
+A document can be an HTML page instead of Markdown, for a mockup. Send `files` in place of `markdown`:
 
 ```sh
 jq -n --rawfile page mockup.html '{title: "Settings", files: {"index.html": $page}, base: 0}' |
   curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/settings
 ```
 
-- **`files`** has `index.html` and nothing else, as text of at most 1 MiB.
+- **`files`** has `index.html`, and [more files](#a-page-of-several-files) if the page needs them.
 - **A document keeps its kind.** Markdown under the id of a page is refused with 422, and so is a page
   under the id of a Markdown document.
-- **The rest is the same:** `base`, versions, safe repeats, events and search, which looks at the HTML
-  source. Comments are on the whole document, so leave `line` out.
-- **Reading:** `GET /docs/{id}` has `"kind": "page"`, an empty `markdown` and the SHA-256 of the file as
+- **The rest is the same:** `base`, versions, safe repeats, events and search, which looks at the source of
+  the HTML files. Comments are on the whole document, so leave `line` out.
+- **Reading:** `GET /docs/{id}` has `"kind": "page"`, an empty `markdown` and the SHA-256 of each file as
   `"files": {"index.html": {"sha256": "…"}}`. The owner also gets `page_url`, the address for arty's frame. It
   ends after 12 hours or when the server restarts, and opened directly it leads to the document.
 - **The source** is at `?format=raw&file=index.html`, always as plain text. With `format=download` it
-  is an attachment named `{id}.html`. `file` may be left out.
+  is an attachment named `{id}.html`. `file` may be left out. A picture or a font is an attachment either way.
 
 | Works in a page | Does not |
 | --- | --- |
 | Inline scripts and styles, `eval` | Anything from another server, such as web fonts or a script from a CDN |
+| Scripts, modules, styles, pictures and fonts from its own files | Its own files through `fetch`, frames or as JSON modules |
 | Pictures, fonts and media as `data:` | `fetch`, web sockets, WebRTC in Chrome 152 or newer |
-| Forms that a script handles, `#` addresses | Forms sent to a server, links to other sites, frames |
-| `localStorage` and `sessionStorage`, in memory until the page loads again | Pop-ups, `alert`, downloads, cookies |
+| Forms that a script handles, `#` addresses, links between its own HTML files | Forms sent to a server, links to other sites, frames |
+| `localStorage` and `sessionStorage`, in memory until a page loads | Pop-ups, `alert`, downloads, cookies |
+
+### A page of several files
+
+First upload each file that is not text, or is over 1 MiB, under its SHA-256. Then name it in `files`:
+
+```sh
+hash=$(sha256sum logo.png | cut -d' ' -f1)
+curl -X PUT -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+  --data-binary @logo.png $site/api/v1/files/$hash
+jq -n --rawfile page index.html --rawfile script app.js --arg logo "$hash" \
+  '{title: "Settings", base: 1,
+    files: {"index.html": $page, "js/app.js": $script, "img/logo.png": {sha256: $logo}}}' |
+  curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/settings
+```
+
+- **`files`** has all files of the version, each as its text or as `{"sha256": "…"}`. Files left out are not
+  in the new version.
+- **Names** are up to 200 of `a-z`, `0-9`, `.`, `_` and `-`, with `/` for folders. The ending sets the type:
+  `html`, `css`, `js`, `json`, `svg`, or for uploads only `png`, `jpg`, `webp`, `gif` and `woff2`.
+- **In the page,** use addresses relative to the file they are in, such as `js/app.js` or `../index.html`. One
+  that starts with `/` does not lead to the page's files. A page cannot load a `json` file. Put data into a
+  script.
+- **An uploaded file** is known to its uploader until a version names it, and then to all who can read the documents.
+  Naming any other hash gives 422, with the names in `missing`. So send a hash you have published
+  before, and upload only what is `missing`.
+- **An upload that no version names** is removed after a day.
+- **Limits:** 1 MiB for a file sent as text, and about 6 MiB for the whole request. 5 MiB for an
+  upload. 100 files and 30 MiB for a version. 1 GiB for all files, where each counts 4 KiB more than its size, and
+  the HTML of the latest versions counts twice, since the search has its own copy.
+- **HTML** must be UTF-8, also in an upload.
+
+When the files take too much room, the owner can drop those of an older version, on its page or with
+`DELETE /docs/{id}/versions/{n}/files`. The version and its comments stay, `files` is then `{}`, and files that
+no other version names are gone. The latest version keeps its files.
 
 ## Comments
 
@@ -208,6 +246,7 @@ is true, ask again at once: an answer holds up to 100 events, and fewer if they 
 | `published` | `version` |
 | `comment` | `comment`, and `thread` without its other comments |
 | `resolved`, `reopened` | `thread` |
+| `files_dropped` | `version` |
 | `deleted` | Nothing, and its `doc` has only the `id`. The document's other events are gone |
 
 A reply to a resolved thread is a `comment` and then a `reopened`. `doc` and `thread` are as they stand
@@ -217,7 +256,7 @@ when you ask, not as they were. `quote` and `text` are cut to 500 characters her
 ## Errors
 
 An error looks like `{"error": {"code": "conflict", "message": "…", "latest": 3}}`. `latest` is there only
-when `base` was not the latest version.
+when `base` was not the latest version, and `missing` only when files have to be uploaded first.
 
 | Status | `code` | When |
 | --- | --- | --- |
@@ -228,8 +267,9 @@ when `base` was not the latest version.
 | 409 | `conflict` | `base` is not the latest version, or the `request_id` was used for another comment |
 | 410 | `gone` | `after` no longer holds |
 | 413 | `too_large` | Over one of the limits above |
-| 422 | `invalid` | A field that is missing or wrong |
+| 422 | `invalid` | A field that is missing or wrong, or a file to upload first |
 | 429 | `too_many_requests` | Too many sign-ins are waiting |
 | 503 | `unavailable` | The database cannot be used. Try again later |
+| 507 | `full` | All files together are at their limit |
 
 An error may also come from the server's own HTTP layer or from a proxy in front, and is then not JSON.

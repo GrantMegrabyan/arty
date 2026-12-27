@@ -34,10 +34,11 @@ uv run mypy --strict
 uv run pytest
 ```
 
-Run `uv run playwright install chromium` once for the page tests. They skip locally if Chromium
-is missing and are required in CI. Once the packages and browser are installed, tests use temporary
-databases and need no network.
-A change in behaviour comes with a test.
+The tests run in several processes, one for each processor. `uv run pytest -n 0` runs them in one, for a
+debugger. The attacks are in two groups, so that at most two batches run at a time. Run `uv run playwright install
+chromium` once for the page tests. They skip locally if Chromium is missing and are required in CI. Once the
+packages and browser are installed, tests use temporary databases and need no network. A change in behaviour
+comes with a test.
 
 With Docker, `tests/image.sh` builds the image and takes it through the README: install, backup, restore,
 a new container on the old volume and a forgotten password. Its image, containers and volume have names
@@ -54,8 +55,11 @@ had, in SQLite's `user_version`, and gets the rest when the server starts.
   they must not begin or commit one.
 - The tests upgrade a database from every earlier schema and compare it with a new one. If a
   migration changes rows, add a test that puts rows in first.
-- `tests/released` has a small database from each released schema. A release that changes the schema adds
-  one, and the tests open them all.
+- `tests/released` has a small database from each released schema. A release that changes the schema adds one,
+  and the tests open them all. `tests/release_data.py` writes it, with a commented Markdown document and an
+  HTML page of several files: `uv run python tests/release_data.py > tests/released/VERSION-SCHEMA.sql`. Never
+  write one again after its release. `0.7.0-6.sql` has no page, and `0.7.0-page-6.sql` has one that 0.7.0
+  wrote.
 - Foreign keys are on for every connection, during a migration too. A table that others refer to
   cannot simply be dropped and made again.
 
@@ -69,6 +73,8 @@ the time and memory spent on one document. What goes over them is left plain.
 `tests/attacks.py` is a hostile page. Each attack runs with the protections on and off, and has to get
 through without them. If you change a protection, add the attack it stops. The tests need a browser that
 knows `Connection-Allowlist`, as the Chromium that Playwright installs does.
+
+A file of a page may be hostile whatever its type. Serve one only through `page` or `read_file` in `src/arty/app.py`.
 
 ## Carrying threads
 
@@ -90,7 +96,7 @@ the order in which others can see them, and a reader who has seen one number nev
 Add it to `ROUTES` in `src/arty/app.py`, saying who may use it: `Who.OWNER` or `Who.BOTH`. The check
 of the credential and of the `Origin` header runs before the route's own code, and the tests go
 through the whole list. Take the author of anything written from `call.caller`, never from the
-request's body. A body may have 64 KiB unless the route says more.
+request's body. A body is JSON and may have 64 KiB unless the route says otherwise.
 
 ## A release
 

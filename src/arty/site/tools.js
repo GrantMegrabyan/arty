@@ -19,6 +19,7 @@ const paths = {
     help: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1",
     more: "M5 12h.5M12 12h.5M19 12h.5",
     delete: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    drop: "M3 4h18v4H3zM5 8v12h14V8M9.5 11.5l5 5m0-5-5 5",
     prev: "M6 15l6-6 6 6",
     next: "M6 9l6 6 6-6",
     resolved: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
@@ -71,10 +72,11 @@ export async function copyText(text) {
     return copied
 }
 
-export function tools(doc, change, remove) {
+export function tools(doc, change, remove, drop) {
     status = el("div", "toast")
     status.role = "status"
     const page = doc.kind === "page"
+    const dropped = page && !doc.files["index.html"]
     const view = button("", change)
     const markdown = icon(button("", () => copyText(doc.markdown)), "copy", "Copy Markdown", "c")
     const address = icon(button("", () => copyText(location.href)), "link", "Copy link", "l")
@@ -99,8 +101,10 @@ export function tools(doc, change, remove) {
     document.addEventListener("themechange", showTheme)
     const help = el("dialog", "help", el("h2", "", "Keyboard shortcuts"))
     const show = icon(button("", () => help.showModal()), "help", "Keyboard shortcuts", "?")
-    const keys = {...(page ? {} : {m:view, c:markdown}), l:address, r:raw, d:download, t:theme, "?":show}
+    const keys = {...(page ? {} : {m:view, c:markdown}), l:address,
+        ...(dropped ? {} : {r:raw, d:download}), t:theme, "?":show}
     view.hidden = markdown.hidden = page
+    raw.hidden = download.hidden = dropped
     for (const [key, control] of Object.entries(keys)) {
         help.append(el("div", "row", {m:"Switch view", t:"Change theme"}[key] || control.ariaLabel,
             el("kbd", "", key)))
@@ -108,6 +112,7 @@ export function tools(doc, change, remove) {
     help.append(el("div", "row", "Send comment or reply", el("kbd", "", "⌘/Ctrl + Enter")))
     help.append(button("Close", () => help.close()))
     const extra = el("div", "extra", raw, download, theme, themePicker(), show,
+        ...(drop && !dropped ? [icon(drop, "drop", "Drop the files of this version")] : []),
         icon(remove, "delete", "Delete document"))
     const more = icon(button("", () => {
         more.ariaExpanded = String(extra.classList.toggle("expanded"))

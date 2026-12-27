@@ -4,6 +4,19 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
+The database changes. The upgrade does that by itself and leaves the old one beside it as
+`arty.db.before-6`. To go back to 0.7.0, [restore that copy](README.md#restore).
+
+- A page can have several files: more HTML files with links between them, scripts, styles, pictures and fonts.
+  Text is sent in `files` as before. Anything else is uploaded first with the new `PUT /files/{sha256}` and
+  then named by its hash.
+- The files of all documents may have 1 GiB together, and the database and each backup can grow by that much.
+  An upload that no version names is removed after a day.
+- The owner can drop the files of an older version of a page. The version and its comments stay. The feed has the new
+  event `files_dropped` for it.
+
 ## 0.7.0
 
 The database changes. The upgrade does that by itself and leaves the old one beside it as
