@@ -30,6 +30,12 @@
     --hint: light-dark(#e8effe, #253043);
     --rust: light-dark(#984525, #ffb58d);
     --warm: light-dark(#fae9d6, #463023);
+    --comment: color-mix(in srgb, var(--accent) 13%, var(--paper));
+    --comment-overlap: color-mix(in srgb, var(--accent) 24%, var(--paper));
+    --comment-active: color-mix(in srgb, var(--accent) 36%, var(--paper));
+    --comment-ink: color-mix(in srgb, var(--ink) 65%, light-dark(black, white));
+    --comment-blue: color-mix(in srgb, var(--accent) 54%, light-dark(black, white));
+    --comment-rust: color-mix(in srgb, var(--rust) 54%, light-dark(black, white));
     --shadow: light-dark(#17282319, #0005);
     background: var(--paper);
     color: var(--ink);
@@ -79,6 +85,9 @@ SOFTWARE.
 :root[data-theme=frappe] {
     color-scheme: dark;
     --paper: #303446;
+    --comment-rust: color-mix(in srgb, var(--rust) 44%, white);
+    --comment-overlap: color-mix(in srgb, var(--accent) 20%, var(--paper));
+    --comment-active: color-mix(in srgb, var(--accent) 28%, var(--paper));
     --ink: #c6d0f5;
     --muted: #b5bfe2;
     --line: #51576d;
@@ -93,6 +102,7 @@ SOFTWARE.
 :root[data-theme=macchiato] {
     color-scheme: dark;
     --paper: #24273a;
+    --comment-active: color-mix(in srgb, var(--accent) 32%, var(--paper));
     --ink: #cad3f5;
     --muted: #b8c0e0;
     --line: #494d64;
@@ -734,8 +744,40 @@ article .markdown img[src^="/picture/"] {
     border: 1px solid var(--line);
 }
 /* The exact words of a comment */
-::highlight(comment) { background-color: var(--warm) }
-::highlight(comment-overlap) { background-color: var(--hint) }
-::highlight(comment-active) { background-color: var(--accent); color: var(--paper) }
-.linked { border-color: var(--accent) }
-.beside { box-shadow: -4px 0 var(--line) }
+@media screen {
+    ::highlight(comment) { background-color: var(--comment); color: var(--comment-ink) }
+    ::highlight(comment-overlap) { background-color: var(--comment-overlap); color: var(--comment-ink) }
+    ::highlight(comment-active) { background-color: var(--comment-active); color: var(--comment-ink) }
+
+    :is(a, a *, .nf, .nb, .c, .c1, .kc) {
+        &::highlight(comment), &::highlight(comment-overlap), &::highlight(comment-active) {
+            color: var(--comment-blue);
+        }
+    }
+    :is(.k, .kn, .kd, .s, .s1, .s2, .mi) {
+        &::highlight(comment), &::highlight(comment-overlap), &::highlight(comment-active) {
+            color: var(--comment-rust);
+        }
+    }
+
+    .note .quote, aside blockquote:is(.quote, .passage) {
+        padding-inline: 8px;
+        border-left: 2px solid var(--comment-active);
+    }
+    .note .quote {
+        margin-block: 4px;
+        font-size: 12px;
+        color: var(--muted);
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+    }
+    .note.linked .quote, aside blockquote:is(.quote, .passage) {
+        border-color: var(--accent);
+        background: var(--comment-active);
+        color: var(--comment-ink);
+    }
+    .note .change, aside .notice + blockquote { border-color: var(--rust); color: var(--ink) }
+    .beside { box-shadow: -3px 0 var(--line) }
+}
