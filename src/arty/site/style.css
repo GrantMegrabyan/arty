@@ -249,7 +249,8 @@ kbd { padding: 1px 8px; border: 1px solid var(--line); border-radius: 4px }
 article { position: relative; display: flow-root; font-size: 15px; line-height: 1.6 }
 article > .markdown > :first-child { margin-top: 0 }
 article > .markdown > :last-child { margin-bottom: 0 }
-[data-line] { scroll-margin: 96px; cursor: pointer; border-radius: 3px }
+[data-line] { scroll-margin: 96px; border-radius: 3px }
+[data-line].annotated { cursor: pointer }
 .selected { background: var(--warm); box-shadow: 0 0 0 4px var(--warm) }
 .excerpt { text-align: left; white-space: normal; padding: 0; display: -webkit-box;
     -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
@@ -357,7 +358,7 @@ a.row .meta, .kicker { gap: 0 1ch }
 .kicker { padding-top: 26px }
 .kicker .author { font-weight: normal; color: inherit }
 .kicker small { display: none }
-article > .markdown > :is(p,ul,ol,pre,blockquote,.scroll) { margin: 0 0 14px }
+article > .markdown > :is(p,ul,ol,.code,blockquote,.scroll) { margin: 0 0 14px }
 article h1 { font-size: 24px; margin: 6px 0 18px }
 article h2 { font-size: 18px; line-height: 1.4; margin: 34px 0 10px }
 article h3 { font-size: 1em; line-height: 1.6; margin: 26px 0 6px }
@@ -379,6 +380,15 @@ li { margin: 2px 0 }
     table, pre { font-size: 12.5px }
     th, td { padding-right: 12px }
 }
+
+/* Copy a code block */
+.code { margin-block: .6em; background: var(--wash); border-radius: 2px }
+.markdown .code pre { margin: 0 }
+.copy { margin-left: auto; user-select: none }
+
+/* Comment on a selection or a picture */
+.offer { position: fixed; z-index: 2; background: var(--paper); border: 1px solid var(--line) }
+.picture { display: inline-flex; user-select: none }
 
 /* Passage notes */
 .notes {

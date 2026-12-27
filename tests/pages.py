@@ -4,7 +4,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from conftest import Api
-from playwright.sync_api import Route
+from playwright.sync_api import Locator, Route, expect
 
 TITLE = "A river at first light"
 RIVER = (
@@ -34,6 +34,14 @@ return WIDE
         for n in range(20, 100, 2)
     )
 )
+
+
+def comment(block: Locator) -> None:
+    """Select a passage and press the button that appears."""
+    offer = block.page.get_by_label("Comment on selection")
+    block.select_text()
+    offer.click()
+    expect(offer).to_be_hidden()
 
 
 class Server:

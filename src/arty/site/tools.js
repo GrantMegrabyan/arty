@@ -5,6 +5,7 @@ const paths = {
     home: "M15 5l-7 7 7 7",
     source: "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
     rendered: "M3 5h18v14H3zM7 9h10M7 12h10M7 15h5",
+    done: "M5 12l5 5 9-11",
     copy: "M8 8h12v13H8zM4 16V3h12",
     link: "M10 14l4-4m-5 0 5-5a4 4 0 0 1 6 6l-4 4m-1-1-5 5a4 4 0 0 1-6-6l4-4",
     raw: "M14 3H5v18h14V8zM14 3v5h5M9 12h6m-6 4h6",
@@ -53,23 +54,26 @@ export function themePicker() {
     return picker
 }
 
-export function tools(doc, change, remove) {
-    const status = el("div", "toast")
-    status.role = "status"
-    let timer
-    async function copy(text) {
-        try {
-            await navigator.clipboard.writeText(text)
-            status.textContent = "Copied"
-        } catch {
-            status.textContent = "Clipboard unavailable"
-        }
-        clearTimeout(timer)
-        timer = setTimeout(() => status.replaceChildren(), 1800)
+let status, timer
+export async function copyText(text) {
+    let copied = true
+    try {
+        await navigator.clipboard.writeText(text)
+    } catch {
+        copied = false
     }
+    status.textContent = copied ? "Copied" : "Clipboard unavailable"
+    clearTimeout(timer)
+    timer = setTimeout(() => status.replaceChildren(), 1800)
+    return copied
+}
+
+export function tools(doc, change, remove) {
+    status = el("div", "toast")
+    status.role = "status"
     const view = button("", change)
-    const markdown = icon(button("", () => copy(doc.markdown)), "copy", "Copy Markdown", "c")
-    const address = icon(button("", () => copy(location.href)), "link", "Copy link", "l")
+    const markdown = icon(button("", () => copyText(doc.markdown)), "copy", "Copy Markdown", "c")
+    const address = icon(button("", () => copyText(location.href)), "link", "Copy link", "l")
     const url = "/api/v1/docs/" + doc.id + "?version=" + doc.version + "&format="
     const raw = icon(link("", url + "raw"), "raw", "Open plain text", "r")
     raw.target = "_blank"

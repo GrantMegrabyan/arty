@@ -1,4 +1,4 @@
-import {icon, tools} from "./tools.js"
+import {copyText, icon, tools} from "./tools.js"
 import {main, params, el, link, button, author, date, api, alertBox, run, watch, reconcile} from "./app.js"
 
 // Only the renderer's HTML fields pass through here. Parse in an inert template,
@@ -50,6 +50,27 @@ function markdown(html, blocks = false) {
     return content
 }
 
+function addCopyButtons(content) {
+    for (const pre of content.querySelectorAll("pre")) {
+        // The newline before the closing fence is not part of the code.
+        const code = pre.textContent.replace(/\n$/, "")
+        const reset = () => icon(copy, "copy", "Copy code")
+        let timer
+        const copy = button("", async () => {
+            const copied = await copyText(code)
+            clearTimeout(timer)
+            if (!copied) return reset()
+            icon(copy, "done", "Copied")
+            timer = setTimeout(reset, 1800)
+        }, "copy")
+        reset()
+        const box = el("div", "code", copy)
+        pre.replaceWith(box)
+        box.append(pre)
+    }
+    return content
+}
+
 export async function reader(id) {
     const path = "docs/" + id
     const query = new URLSearchParams({html: "1"})
@@ -86,7 +107,7 @@ export async function reader(id) {
             })
         }
     }, "danger")
-    const article = markdown(doc.html, true)
+    const article = addCopyButtons(markdown(doc.html, true))
     const blocks = new Map([...article.querySelectorAll("[data-line]")].map(b =>
         [Number(b.dataset.line), b]))
     const gutter = el("div", "gutter")
@@ -173,6 +194,7 @@ export async function reader(id) {
         }
         const from = scrollY
         source = !source
+        hideOffer()
         display()
         history.replaceState(null, "", address(params.get("version")))
         if (previous?.to === from && previous.width === innerWidth) scrollTo(0, previous.from)
@@ -204,6 +226,12 @@ export async function reader(id) {
             if (k.startsWith(key)) sessionStorage.removeItem(k)
         }
     }
+    // The comment button for the selection, and the passage it stands for.
+    const offer = icon(button("", comment, "offer"), "comment", "Comment on selection")
+    offer.hidden = true
+    main.append(offer)
+    let chosen, declined, pressed = false, dragging = false, touch = false
+    let opening, endsSelection = false, passed = false
     let current, selected, returnTo, visible, busy = false
     let updateSheet, generation = 0
     function lineOf(t) {
@@ -273,7 +301,7 @@ export async function reader(id) {
             cell.colSpan = block.cells.length
             block.after(el("tr", "note-row", cell))
         } else if (block.matches("li")) block.append(group)
-        else block.after(group)
+        else (block.closest(".code") || block).after(group)
     }
 
     function markers() {
@@ -386,25 +414,242 @@ export async function reader(id) {
             }
         }
         end.style.marginTop = Math.max(32, y - article.offsetHeight) + "px"
+        placeOffer()
     }
     markers()
 
     function passageText(block) {
         const copy = block.cloneNode(true)
-        for (const group of copy.querySelectorAll(".notes, .note-row")) group.remove()
+        for (const group of copy.querySelectorAll(".notes, .note-row, button")) group.remove()
         return copy.textContent
     }
 
-    function choose(event) {
-        const block = event.target.closest("[data-line]")
-        if (!block || event.target.closest("a, .notes") || !getSelection().isCollapsed) return
-        if (event.type === "keydown" && event.key !== "Enter") return
-        if (event.type === "keydown") event.preventDefault()
-        const line = Number(block.dataset.line)
-        const t = visible.find(t => lineOf(t) === line)
-        if (!old || t) open(line, old ? t : undefined)
+    function threadAt(target) {
+        const block = target.closest("[data-line]")
+        if (!block || target.closest("a, button, .notes")) return
+        return visible.find(t => lineOf(t) === Number(block.dataset.line))
     }
-    article.onclick = article.onkeydown = choose
+    article.onclick = e => {
+        const t = threadAt(e.target)
+        if (!t || e.detail > 1 || endsSelection || !getSelection().isCollapsed) return
+        // Opening scrolls the page, so first see whether a double click follows.
+        opening = setTimeout(() => {
+            if (getSelection().isCollapsed) openThread(t)
+        }, 300)
+    }
+    article.onkeydown = e => {
+        const block = e.target.closest("[data-line]")
+        if (e.key !== "Enter" || !block || e.target.closest("a, button, .notes") ||
+            !getSelection().isCollapsed) return
+        e.preventDefault()
+        const t = threadAt(e.target)
+        if (!old || t) open(Number(block.dataset.line), old ? t : undefined)
+    }
+
+    // A picture has no text to select, so its passage gets a button of its own.
+    if (!old) {
+        for (const block of new Set([...article.querySelectorAll("img")].map(i => i.closest("[data-line]")))) {
+            if (!block) continue
+            const own = block.cloneNode(true)
+            for (const inner of own.querySelectorAll("[data-line]")) inner.remove()
+            if (own.textContent.trim()) continue
+            const image = [...block.querySelectorAll("img")].find(i => i.closest("[data-line]") === block)
+            const add = icon(button("", () => open(Number(block.dataset.line), null), "picture"),
+                "comment", "Comment on picture")
+            const place = image.closest("a") || image
+            place.after(add)
+        }
+    }
+
+    // Find the first and last selected text or picture in the document.
+    function selection() {
+        const made = getSelection()
+        if (old || source || !made.rangeCount || made.isCollapsed) return
+        const range = made.getRangeAt(0)
+        const walker = document.createTreeWalker(article, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+            node => {
+                if (!range.intersectsNode(node)) return NodeFilter.FILTER_REJECT
+                if (node.nodeType === Node.TEXT_NODE || node.localName === "img") return NodeFilter.FILTER_ACCEPT
+                return node.matches(".notes, .note-row, button") ? NodeFilter.FILTER_REJECT :
+                    NodeFilter.FILTER_SKIP
+            })
+        let first, last
+        while (walker.nextNode()) {
+            const node = walker.currentNode
+            const block = node.parentElement.closest("[data-line]")
+            if (!block) continue
+            let start = 0, end = 0
+            if (node.nodeType === Node.TEXT_NODE) {
+                start = node === range.startContainer ? range.startOffset : 0
+                end = node === range.endContainer ? range.endOffset : node.length
+                const text = node.data.slice(start, end)
+                if (!text.trim()) continue
+                end = start + text.trimEnd().length
+                start += text.length - text.trimStart().length
+            }
+            last = {node, start, end, block}
+            first ??= last
+        }
+        if (!first) return
+        const backward = range.startContainer === made.focusNode && range.startOffset === made.focusOffset
+        return {first, last, backward, line: Number(first.block.dataset.line)}
+    }
+    function sameSelection(a) {
+        const b = getSelection()
+        return a && a[0] === b.anchorNode && a[1] === b.anchorOffset &&
+            a[2] === b.focusNode && a[3] === b.focusOffset
+    }
+    function hideOffer() {
+        chosen = null
+        offer.hidden = true
+    }
+    function updateOffer() {
+        if (pressed) return
+        passed = false
+        if (!sameSelection(declined)) declined = null
+        chosen = dragging || declined ? null : selection()
+        if (!chosen) return hideOffer()
+        offer.hidden = false
+        placeOffer()
+    }
+    function declineOffer() {
+        const s = getSelection()
+        declined = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset]
+        const block = chosen.first.block
+        const focused = document.activeElement === offer
+        hideOffer()
+        if (focused) block.focus({preventScroll:true})
+    }
+    function comment() {
+        if (!chosen || busy) return
+        const line = chosen.line
+        pressed = false
+        hideOffer()
+        getSelection().removeAllRanges()
+        open(line, null)
+    }
+
+    function edge({node, start, end}, atStart) {
+        if (node.nodeType !== Node.TEXT_NODE) return node.getBoundingClientRect()
+        const range = document.createRange()
+        range.setStart(node, atStart ? start : end - 1)
+        range.setEnd(node, atStart ? start + 1 : end)
+        const rects = range.getClientRects()
+        return rects[atStart ? 0 : rects.length - 1] || node.parentElement.getBoundingClientRect()
+    }
+    function placeOffer() {
+        if (!chosen) return
+        const {first, last, backward} = chosen
+        if (!first.node.isConnected || !last.node.isConnected) return hideOffer()
+        const range = document.createRange()
+        if (first.node.nodeType === Node.TEXT_NODE) range.setStart(first.node, first.start)
+        else range.setStartBefore(first.node)
+        if (last.node.nodeType === Node.TEXT_NODE) range.setEnd(last.node, last.end)
+        else range.setEndAfter(last.node)
+        const target = backward ? first : last
+        const clip = target.node.parentElement.closest("pre, .scroll")?.getBoundingClientRect()
+        const rects = [...range.getClientRects()].filter(r => r.width && r.height).map(r => {
+            const shared = clip && first.node.parentElement.closest("pre, .scroll") ===
+                last.node.parentElement.closest("pre, .scroll")
+            return {left: shared ? Math.max(r.left, clip.left) : r.left,
+                right: shared ? Math.min(r.right, clip.right) : r.right, top: r.top, bottom: r.bottom}
+        }).filter(r => r.right > r.left)
+        // Pinch zoom can show a part of the window, and the header covers its top.
+        const gap = 6, width = offer.offsetWidth, height = offer.offsetHeight
+        const bounds = {
+            left: viewport.offsetLeft + gap, right: viewport.offsetLeft + viewport.width - gap,
+            top: Math.max(header.getBoundingClientRect().bottom, viewport.offsetTop) + gap,
+            bottom: viewport.offsetTop + viewport.height - gap
+        }
+        const seen = rects.some(r => r.bottom > bounds.top && r.top < bounds.bottom)
+        // Keep its box while it has the focus, or the focus would be lost.
+        offer.style.visibility = seen || document.activeElement === offer ? "" : "hidden"
+        const at = edge(target, backward)
+        const left = clip ? Math.max(at.left, clip.left) : at.left
+        const right = clip ? Math.min(at.right, clip.right) : at.right
+        const all = {
+            left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)),
+            top: Math.min(...rects.map(r => r.top)), bottom: Math.max(...rects.map(r => r.bottom))
+        }
+        if (!sheet.hidden && getComputedStyle(sheet).position === "fixed") {
+            const panel = sheet.getBoundingClientRect()
+            if (margin.matches) rects.push(panel)
+            else bounds.bottom = Math.min(bounds.bottom, panel.top - gap)
+        }
+        const middle = (at.top + at.bottom - height) / 2
+        const before = [[left - width - gap, at.top - height - gap], [left - width - gap, middle]]
+        const after = [[right + gap, at.bottom + gap], [right + gap, middle]]
+        // On a touch screen the browser's menu and handles are next to the
+        // selection, so the button keeps to a corner of the window.
+        const places = touch ? [[bounds.right, bounds.bottom], [bounds.right, bounds.top]] : [
+            ...(backward ? [...before, ...after] : [...after, ...before]),
+            [all.right + gap, middle], [all.left - width - gap, middle],
+            [left, all.top - height - gap], [left, all.bottom + gap]
+        ]
+        let best, least = Infinity
+        for (const [x, y] of places) {
+            const l = Math.max(bounds.left, Math.min(x, bounds.right - width))
+            const t = Math.max(bounds.top, Math.min(y, bounds.bottom - height))
+            let covered = 0
+            for (const r of rects) {
+                covered += Math.max(0, Math.min(l + width, r.right) - Math.max(l, r.left)) *
+                    Math.max(0, Math.min(t + height, r.bottom) - Math.max(t, r.top))
+            }
+            if (covered < least) {
+                best = [l, t]
+                least = covered
+            }
+        }
+        offer.style.left = best[0] + "px"
+        offer.style.top = best[1] + "px"
+    }
+
+    document.addEventListener("selectionchange", updateOffer)
+    document.addEventListener("pointerdown", e => {
+        clearTimeout(opening)
+        endsSelection = !getSelection().isCollapsed
+        touch = e.pointerType === "touch"
+        pressed = offer.contains(e.target)
+        // Touch selections have their own handles and send no pointer events.
+        dragging = !pressed && !touch && e.button === 0
+        if (dragging) hideOffer()
+    }, true)
+    for (const name of ["pointerup", "pointercancel"]) {
+        document.addEventListener(name, () => {
+            dragging = false
+            // A tap can clear the selection before the click arrives.
+            if (pressed) setTimeout(() => {
+                pressed = false
+                updateOffer()
+            }, 500)
+            else updateOffer()
+        }, true)
+    }
+    offer.onmousedown = e => e.preventDefault()
+    let frame
+    function followOffer() {
+        if (chosen) frame ||= requestAnimationFrame(() => {
+            frame = 0
+            placeOffer()
+        })
+    }
+    document.addEventListener("scroll", followOffer, true)
+    addEventListener("resize", followOffer)
+    document.addEventListener("keydown", e => {
+        clearTimeout(opening)
+        if (e.key !== "Tab" || !chosen || e.ctrlKey || e.altKey || e.metaKey) return
+        const focused = document.activeElement
+        if (focused === offer) {
+            // Go on from the passage, as if the button came after it.
+            chosen.first.block.focus({preventScroll:true})
+            if (e.shiftKey) e.preventDefault()
+            else passed = true
+        } else if (!passed && !e.shiftKey && (focused === document.body || article.contains(focused))) {
+            e.preventDefault()
+            offer.style.visibility = ""
+            offer.focus({preventScroll:true})
+        }
+    })
     function close() {
         if (busy) return
         sheet.hidden = true
@@ -417,7 +662,8 @@ export async function reader(id) {
     }
     document.addEventListener("keydown", e => {
         if (e.key === "Escape" && !main.querySelector("dialog[open]")) {
-            if (!sheet.hidden && main.contains(sheet)) close()
+            if (chosen) declineOffer()
+            else if (!sheet.hidden && main.contains(sheet)) close()
         }
     })
 
@@ -485,6 +731,8 @@ export async function reader(id) {
     }
     viewport.addEventListener("resize", fit)
     viewport.addEventListener("scroll", dock)
+    viewport.addEventListener("resize", followOffer)
+    viewport.addEventListener("scroll", followOffer)
 
     function open(line, t, saved, keepPlace = false) {
         if (busy) return
@@ -546,7 +794,7 @@ export async function reader(id) {
             while (shown < t.comments.length) {
                 const c = t.comments[shown++]
                 body.append(el("section", "", el("div", "meta", author(c.by), date(c.at)),
-                    markdown(c.html)))
+                    addCopyButtons(markdown(c.html))))
             }
             if (follow) body.scrollTop = body.scrollHeight
         }

@@ -6,7 +6,7 @@ from wsgiref.simple_server import make_server
 
 import pytest
 from conftest import PASSWORD, Api, Client
-from pages import RIVER, TITLE, Server
+from pages import RIVER, TITLE, Server, comment
 from playwright.sync_api import Browser, Error, Page, Route, expect, sync_playwright
 
 from arty.app import create_app
@@ -99,7 +99,7 @@ def test_sign_in_search(visitor: Page, server: Server, owner: Api) -> None:
 def test_read(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     page.goto("/d/river")
-    page.locator('[data-line="5"]').tap()
+    comment(page.locator('[data-line="5"]'))
     expect(page.locator("textarea")).to_be_visible()
     assert page.evaluate("""() => {
         const text=document.querySelector('.selected').getBoundingClientRect()
@@ -149,10 +149,18 @@ def test_threads(page: Page, server: Server) -> None:
 @pytest.mark.parametrize("selector", ['[data-line="1"]', ".bar button:last-child"])
 def test_retry(page: Page, server: Server, selector: str) -> None:
     page.goto("/d/river")
-    page.locator(selector).click()
+
+    def start() -> None:
+        target = page.locator(selector)
+        if "line" in selector:
+            comment(target)
+        else:
+            target.click()
+
+    start()
     page.locator("textarea").fill("My draft")
     page.reload()
-    page.locator(selector).click()
+    start()
     expect(page.locator("textarea")).to_have_value("My draft")
     server.fail = "docs/river/threads"
     page.locator(".primary").tap()
@@ -268,7 +276,7 @@ def test_selection_and_mobile_keyboard(page: Page) -> None:
     }""")
     expect(page.locator("aside")).to_be_hidden()
     page.evaluate("getSelection().removeAllRanges()")
-    block.tap()
+    comment(block)
     page.locator("textarea").focus()
     page.set_viewport_size({"width": 360, "height": 390})
     expect(page.locator("textarea")).to_be_in_viewport(ratio=1)
@@ -308,7 +316,7 @@ def test_keep_place(page: Page, width: int) -> None:
     paragraph.scroll_into_view_if_needed()
     page.reload()
     expect(paragraph).to_be_in_viewport()
-    paragraph.click()
+    comment(paragraph)
     page.locator("textarea").fill("This far down")
     page.locator(".primary").click()
     expect(page.locator("aside section")).to_contain_text("This far down")
@@ -380,7 +388,7 @@ def test_discussion(visitor: Page, agent: Api, width: int, dark: bool) -> None:
     page.keyboard.press("Enter")
     page.wait_for_url("**/?q=river")
     page.get_by_text(TITLE).tap()
-    page.locator('[data-line="5"]').tap()
+    comment(page.locator('[data-line="5"]'))
     question = "Did we record on both banks?"
     page.locator("textarea").fill(question)
     page.locator(".primary").tap()
@@ -412,7 +420,7 @@ def test_discussion(visitor: Page, agent: Api, width: int, dark: bool) -> None:
 
 def test_clear_earlier_draft(page: Page, server: Server) -> None:
     page.goto("/d/river")
-    page.locator('[data-line="1"]').tap()
+    comment(page.locator('[data-line="1"]'))
     page.locator("textarea").fill("A draft")
     assert server.agent.publish("river", RIVER + "New text", 2)[0] == 200
     page.reload()
@@ -515,14 +523,14 @@ def test_switch_at_passage(page: Page, width: int) -> None:
     page.keyboard.press("m")
     expect(paragraph).to_be_in_viewport()
     assert page.evaluate("scrollY") == before
-    paragraph.tap()
+    comment(paragraph)
     field = page.locator("textarea")
     field.press_sequentially("mclrdt?")
     expect(field).to_have_value("mclrdt?")
     expect(page.locator("dialog")).to_be_hidden()
     page.get_by_label("Show Markdown source").tap()
     page.keyboard.press("m")
-    paragraph.tap()
+    comment(paragraph)
     expect(field).to_have_value("mclrdt?")
 
 
@@ -553,7 +561,7 @@ def test_delete_error_at_passage(page: Page, server: Server, width: int) -> None
 def test_send_in_place(page: Page, server: Server, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 844})
     page.goto("/d/river")
-    page.locator('[data-line="40"]').click()
+    comment(page.locator('[data-line="40"]'))
     page.evaluate("window.initial = document.querySelector('article')")
     y = page.evaluate("scrollY")
     field = page.locator("textarea")
@@ -673,7 +681,7 @@ def test_restart_and_sign_out(page: Page, client: Client, agent: Api, width: int
         thread.start()
         try:
             page.goto(base + "/d/river#part")
-            page.locator('[data-line="1"]').click()
+            comment(page.locator('[data-line="1"]'))
             page.locator("textarea").fill("Still here")
         finally:
             http.shutdown()
@@ -737,7 +745,7 @@ def test_resume_long_discussion(page: Page, server: Server, width: int) -> None:
 def test_resume_after_second_publication(page: Page, server: Server, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 844})
     page.goto("/d/river")
-    page.locator('[data-line="40"]').click()
+    comment(page.locator('[data-line="40"]'))
     page.locator("textarea").fill("On recording 40")
     assert server.agent.publish("river", RIVER + "Notes", 2, TITLE)[0] == 200
     page.goto("/d/river")
@@ -801,7 +809,7 @@ def test_live_list_focus(
 def test_first_thread_during_draft(page: Page, server: Server, owner: Api, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 844})
     page.goto("/d/river")
-    page.locator('[data-line="44"]').click()
+    comment(page.locator('[data-line="44"]'))
     field = page.locator("textarea")
     field.fill("Still writing")
     positions = """() => ["aside blockquote", "textarea"].map(
@@ -1057,7 +1065,7 @@ def test_list_item_in_margin(page: Page, server: Server) -> None:
 def test_phone_composer(page: Page, width: int, height: int) -> None:
     page.set_viewport_size(dict(width=width, height=height))
     page.goto("/d/river")
-    page.locator('[data-line="44"]').tap()
+    comment(page.locator('[data-line="44"]'))
     field = page.get_by_role("textbox", name="Write a comment…")
     expect(field).to_have_css("font-size", "16px")
     expect(page.locator(".submit span")).to_be_hidden()
