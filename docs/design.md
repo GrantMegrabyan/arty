@@ -82,13 +82,16 @@ In each new version arty looks for the words:
 2. Inside that partner a comparison word by word says which words stayed. All selected words must be among them, in one
    piece. Selections over several blocks need all their blocks, still one after the other.
 3. If that finds nothing, the words may have moved. They count as found if they and the unchanged words around them
-   have at least 20 characters, and that text is in the old and in the new version exactly once.
+   have at least 20 characters, and that text is in the old and in the new version exactly once. Here the ends of blocks do
+   not count, so words that a new paragraph break parts are found too.
 
 - **A wrong highlight is worse than none.** If the text occurs more or less often than before and the words around it do not
   settle which one is meant, arty shows the thread as changed.
 - **A word is the smallest unit.** With `10` selected, `100` or `10.5` is another word. Someone who selected part of a word loses
   the highlight when the rest of that word is edited. Scripts without spaces between words count each character.
-- **White space and Markdown do not count,** so wrapping lines anew or making a word bold loses nothing.
+- **Spaces at the ends of a selection** are kept in code, where indentation means something. In other text the browser leaves them
+  out.
+- **White space and Markdown do not count** when arty looks for the words, so wrapping lines anew or making a word bold loses nothing.
 - **The last version that had the words is stored** with their place in it. If a later version brings them back, the
   highlight returns.
 

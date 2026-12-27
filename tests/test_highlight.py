@@ -135,6 +135,30 @@ def test_only_the_selected_characters(
     assert state(walk) == (expected, [], [])
 
 
+@pytest.mark.parametrize(("language", "last"), [("python", "path"), ("", "path"), ("", "return")])
+def test_spaces_in_code(walk: Page, server: Server, language: str, last: str) -> None:  # noqa: F811
+    code = f"```{language}\ndef walk(path):\n    return path\n\n    # more\n```"
+    assert server.agent.publish("code", code)[0] == 201
+    walk.goto("/d/code")
+    block = walk.locator("article pre")
+    x, y = point(block, "return")
+    width = point(block, "def", after=True)[0] - point(block, "def")[0] + 2
+    end = point(block, "return path", after=True) if last == "path" and not language else None
+    drag(walk, (x - width * 4 / 3 + 1, y), end or point(block, "return", after=True))
+    chosen = selected(walk)
+    assert chosen.startswith("    return")
+    offer(walk).click()
+    walk.locator("textarea").fill("Four?")
+    walk.locator(".primary").click()
+    expect(walk.locator("aside section")).to_contain_text("Four?")
+    assert walk.locator("aside blockquote").text_content() == chosen
+    exact = "[...CSS.highlights.get('comment')].map(r => r.toString())"
+    close(walk)
+    walk.reload()
+    walk.locator(".note").wait_for()
+    assert walk.evaluate(exact) == [chosen]
+
+
 def test_the_second_of_the_same_words(walk: Page) -> None:
     paragraph = walk.locator("article p").first
     x, y = paragraph.evaluate("""p => {
@@ -343,7 +367,7 @@ def test_a_draft_comes_back(walk: Page) -> None:
     close(walk)
     assert state(walk) == ([], [], [])
     walk.reload()
-    resume = walk.get_by_role("button", name="Resume draft on “old wall”")
+    resume = walk.get_by_role("button", name='Resume draft on "old wall"')
     resume.click()
     expect(walk.locator("textarea")).to_have_value("Half a thou")
     assert lit(walk, "comment-active") == ["old wall"]

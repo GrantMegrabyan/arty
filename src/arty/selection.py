@@ -3,6 +3,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from os.path import commonprefix
 from typing import NamedTuple
 
 from arty.carry import SIMILAR, pair, squeeze
@@ -12,7 +13,7 @@ MAX_SELECTION = 10_000
 CONTEXT = 32
 SURE = 20
 AROUND = 40
-MAX_PLACES = 100
+MAX_PLACES = 10_000
 MAX_COMPARED = 2_000_000
 BORDER = "\n"
 
@@ -83,23 +84,26 @@ class Text:
             last -= 1
         return (first, last + 1) if first <= last else None
 
-    def trim(self, span: Span) -> Span | None:
+    def settle(self, span: Span) -> Span | None:
+        """The span, without blocks at its ends of which it has only white space."""
         words = self.words(span)
         if words is None:
             return None
         first, last = self.tokens[words[0]], self.tokens[words[1] - 1]
         a, b = self.blocks[first.block].line, self.blocks[last.block].line
-        start = max(first.start, span.start.offset) if a == span.start.line else first.start
-        end = min(last.end, span.end.offset) if b == span.end.line else last.end
-        return Span(Point(a, start), Point(b, end))
+        return Span(
+            span.start if a == span.start.line else Point(a, first.start),
+            span.end if b == span.end.line else Point(b, last.end),
+        )
 
     def quote(self, span: Span) -> str:
         a, b = self.index[span.start.line], self.index[span.end.line]
         parts = []
         for i in range(a, b + 1):
             text = self.blocks[i].text
-            end = span.end.offset if i == b else len(text)
-            parts.append(text[span.start.offset if i == a else 0 : end].strip())
+            part = text[span.start.offset if i == a else 0 : span.end.offset if i == b else None]
+            part = part if i == a else part.lstrip()
+            parts.append(part if i == b else part.rstrip())
         return "\n".join(parts)
 
     def around(self, span: Span) -> tuple[str, str]:
@@ -112,22 +116,22 @@ class Text:
 
 
 def check(text: Text, span: Span, quote: str) -> Span:
-    """The span without white space at its ends, if the quote is what the document has there."""
+    """The span, if the quote is what the document has there."""
     for point in span:
         block = text.index.get(point.line)
         if block is None or point.offset > len(text.blocks[block].text):
             raise WrongSelection("selection names a place that this version does not have.")
     if span.start >= span.end:
         raise WrongSelection("selection must end after it starts.")
-    trimmed = text.trim(span)
-    if trimmed is None:
+    settled = text.settle(span)
+    if settled is None:
         raise WrongSelection("selection has no text.")
-    own = text.quote(trimmed)
+    own = text.quote(settled)
     if len(own) > MAX_SELECTION:
         raise WrongSelection(f"selection can have up to {MAX_SELECTION:,} characters.")
     if own.split() != quote.split():
         raise WrongSelection("The quote of the selection is not the text at its place.")
-    return trimmed
+    return settled
 
 
 class Comparison:
@@ -146,7 +150,12 @@ class Comparison:
             "".join(codes.setdefault(token.word, chr(len(codes))) for token in text.tokens)
             for text in (old, new)
         )
-        self.border = codes[BORDER]
+        # The same without the borders, for words that a paragraph break parts or joins.
+        self.inside = [
+            [i for i, token in enumerate(text.tokens) if token.word != BORDER]
+            for text in (old, new)
+        ]
+        self.flat = [text.replace(codes[BORDER], "") for text in (self.before, self.after)]
         self.matches: dict[tuple[int, int, int, int], Sequence[tuple[int, int, int]]] = {}
 
     def follow(self, span: Span) -> Span | None:
@@ -155,18 +164,25 @@ class Comparison:
             return None
         first, last = words
         at = self.in_place(first, last)
-        if at is None:
-            at = self.elsewhere(first, last)
-        if at is None:
+        found = self.elsewhere(first, last) if at is None else (at, at + last - 1 - first)
+        if found is None:
             return None
-        ends = []
-        for i, j, offset in (
-            (first, at, span.start.offset),
-            (last - 1, at + last - 1 - first, span.end.offset),
-        ):
-            was, now = self.old.tokens[i], self.new.tokens[j]
-            ends.append(Point(self.new.blocks[now.block].line, now.start + offset - was.start))
-        return Span(*ends)
+        was, now = self.old.tokens[first], self.new.tokens[found[0]]
+        was_last, now_last = self.old.tokens[last - 1], self.new.tokens[found[1]]
+        start, end = span.start.offset - was.start, span.end.offset - was_last.end
+        # Of white space at the ends, take what is still the same.
+        if start < 0:
+            old = self.old.blocks[was.block].text[: was.start]
+            new = self.new.blocks[now.block].text[: now.start]
+            start = -len(commonprefix([old[start:][::-1], new[::-1]]))
+        if end > 0:
+            old = self.old.blocks[was_last.block].text[was_last.end :]
+            new = self.new.blocks[now_last.block].text[now_last.end :]
+            end = len(commonprefix([old[:end], new]))
+        return Span(
+            Point(self.new.blocks[now.block].line, now.start + start),
+            Point(self.new.blocks[now_last.block].line, now_last.end + end),
+        )
 
     def in_place(self, first: int, last: int) -> int | None:
         """Where the words are in the blocks that their own blocks have become."""
@@ -180,6 +196,9 @@ class Comparison:
         if self.before[slice(*old)] == self.after[slice(*new)]:
             at = new[0] + first - old[0]
             whole = (0, len(self.before)), (0, len(self.after))
+            block = self.before[slice(*old)]
+            if once(self.before, block) and once(self.after, block):
+                return at
             return at if self.agree(first, last, at, *whole) else None
         for i, j, size in self.compare(old, new):
             if i <= first and last <= i + size:
@@ -219,7 +238,7 @@ class Comparison:
         self, first: int, last: int, at: int, old: tuple[int, int], new: tuple[int, int]
     ) -> bool:
         """Whether both sides have these words equally often, and this is the same one of them."""
-        back, on = self.reach(first, last, at, old, new)
+        back, on = reach(self.before, self.after, first, last, at, old, new)
         words = self.before[first - back : last + on]
         was = list(places(self.before, words, *old))
         now = list(places(self.after, words, *new))
@@ -227,37 +246,52 @@ class Comparison:
             return False
         return was.index(first - back) == now.index(at - back)
 
-    def elsewhere(self, first: int, last: int) -> int | None:
-        """Where the words have moved, if enough of the text around them came along."""
-        found = []
-        whole = (0, len(self.before)), (0, len(self.after))
-        candidates = list(places(self.after, self.before[first:last], *whole[1]))
+    def elsewhere(self, first: int, last: int) -> tuple[int, int] | None:
+        """The first and last word where they have moved, if enough text around them came along."""
+        before, after = self.flat
+        inside, now_inside = self.inside
+        first, last = bisect_left(inside, first), bisect_left(inside, last - 1) + 1
+        candidates = list(places(after, before[first:last]))
         if len(candidates) > MAX_PLACES:
             return None
+        found = []
         for at in candidates:
-            back, on = self.reach(first, last, at, *whole)
-            words = self.before[first - back : last + on].strip(self.border)
-            tokens = self.old.tokens[first - back : last + on]
-            known = [len(token.word) for token in tokens if token.word != BORDER]
+            back, on = reach(before, after, first, last, at, (0, len(before)), (0, len(after)))
+            known = [len(self.old.tokens[i].word) for i in inside[first - back : last + on]]
             if sum(known) + len(known) - 1 < SURE:
                 continue
-            if all(len(list(places(text, words))) == 1 for text in (self.before, self.after)):
+            words = before[first - back : last + on]
+            if once(before, words) and once(after, words):
                 found.append(at)
-        return found[0] if len(found) == 1 else None
+        if len(found) != 1:
+            return None
+        return now_inside[found[0]], now_inside[found[0] + last - 1 - first]
 
-    def reach(
-        self, first: int, last: int, at: int, old: tuple[int, int], new: tuple[int, int]
-    ) -> tuple[int, int]:
-        """How many words before and after are the same on both sides."""
-        back = on = 0
-        most = min(AROUND, first - old[0], at - new[0])
-        while back < most and self.before[first - back - 1] == self.after[at - back - 1]:
-            back += 1
-        end = at + last - first
-        most = min(AROUND, old[1] - last, new[1] - end)
-        while on < most and self.before[last + on] == self.after[end + on]:
-            on += 1
-        return back, on
+
+def reach(
+    before: str,
+    after: str,
+    first: int,
+    last: int,
+    at: int,
+    old: tuple[int, int],
+    new: tuple[int, int],
+) -> tuple[int, int]:
+    """How many words before and after are the same on both sides."""
+    back = on = 0
+    most = min(AROUND, first - old[0], at - new[0])
+    while back < most and before[first - back - 1] == after[at - back - 1]:
+        back += 1
+    end = at + last - first
+    most = min(AROUND, old[1] - last, new[1] - end)
+    while on < most and before[last + on] == after[end + on]:
+        on += 1
+    return back, on
+
+
+def once(text: str, words: str) -> bool:
+    at = text.find(words)
+    return at >= 0 and text.find(words, at + 1) < 0
 
 
 def places(text: str, words: str, start: int = 0, end: int | None = None) -> Iterator[int]:

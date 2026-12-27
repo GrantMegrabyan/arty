@@ -350,7 +350,7 @@ export async function reader(id) {
             const draft = JSON.parse(sessionStorage.getItem(name))
             const here = draft.version === doc.version
             if (!draft.version || (here && !draft.selection)) continue
-            drafts.append(button(here ? "Resume draft on “" + short(draft.selection.quote) + "”" :
+            drafts.append(button(here ? "Resume draft on \"" + short(draft.selection.quote) + "\"" :
                 "Resume draft from v" + draft.version, () => {
                 if (!sessionStorage.getItem(name)) return offerDrafts()
                 if (here) open(draft.selection.start.line, null, name, false, null, draft.selection)
@@ -745,7 +745,8 @@ export async function reader(id) {
                 return node.matches(".notes, .note-row, button") ? NodeFilter.FILTER_REJECT :
                     NodeFilter.FILTER_SKIP
             })
-        let first, last, firstWord, lastWord
+        // In code, the spaces before the first word of a line and after the last one count too.
+        let first, last, firstWord, lastWord, indent, tail
         while (walker.nextNode()) {
             const node = walker.currentNode
             const block = node.parentElement.closest("[data-line]")
@@ -755,15 +756,28 @@ export async function reader(id) {
                 start = node === range.startContainer ? range.startOffset : 0
                 end = node === range.endContainer ? range.endOffset : node.length
                 const text = node.data.slice(start, end)
-                if (!text.trim()) continue
-                end = start + text.trimEnd().length
+                const code = block.matches("pre")
+                const line = text.match(/^\s*/)[0].lastIndexOf("\n") + 1
+                if (indent && (line || indent.block !== block)) indent = null
+                if (code && !firstWord && line < text.length) indent ??= {node, start: start + line, end, block}
+                if (!text.trim()) {
+                    if (!code || !text || tail !== block) continue
+                    const spaces = text.split("\n")[0].length
+                    if (spaces) last = lastWord = {node, start, end: start + spaces, block}
+                    if (spaces < text.length) tail = null
+                    continue
+                }
+                const after = text.slice(text.trimEnd().length)
+                const kept = code ? after.split("\n")[0].length : 0
+                tail = code && kept === after.length ? block : null
+                end = start + text.trimEnd().length + kept
                 start += text.length - text.trimStart().length
             }
             last = {node, start, end, block}
             first ??= last
             if (node.nodeType === Node.TEXT_NODE) {
                 lastWord = last
-                firstWord ??= last
+                if (!firstWord) firstWord = first = indent?.node === node ? {...last, start: indent.start} : indent || last
             }
         }
         if (!first) return

@@ -136,10 +136,18 @@ def test_what_can_be_selected(
     assert words_now(owner, thread["id"]) == thread["written_on"]["selection"]["quote"]
 
 
-def test_white_space_at_the_ends_is_left_out(agent: Api, owner: Api) -> None:
-    agent.publish("a", RIVER)
-    status, thread = start(owner, pick(RIVER, " river is "))
-    assert (status, thread["written_on"]["selection"]["quote"]) == (201, "river is")
+def test_white_space_at_the_ends(agent: Api, owner: Api) -> None:
+    code = "```\ndef a():\n    return  1\n```"
+    agent.publish("a", code)
+    chosen = pick(code, "    return  ")
+    status, thread = start(owner, chosen)
+    assert (status, thread["written_on"]["selection"]["quote"]) == (201, "    return  ")
+    agent.publish("a", "```\ndef a():\n  return 1\n```\n\nMore.", 1)
+    now = owner("GET", f"/threads/{thread['id']}")[1]["now"]["selection"]
+    assert (now["start"]["offset"], now["end"]["offset"]) == (9, 18)
+    agent.publish("a", code, 2)
+    now = owner("GET", f"/threads/{thread['id']}")[1]["now"]["selection"]
+    assert now["state"] == "same"
 
 
 POINT = {"line": 3, "offset": 0}
@@ -325,6 +333,37 @@ def test_a_new_version(agent: Api, name: str) -> None:
     old, new, chosen, nth, expected = CASES[name]
     place = follow(agent, old, new, chosen, nth=nth)
     assert place == (expected and {"line": expected[0], "offset": expected[1]})
+
+
+PARTED = "The river runs through the valley and out to the sea."
+WHOLE = "runs through the valley and out to the sea"
+
+
+@pytest.mark.parametrize("join", [False, True])
+def test_a_paragraph_that_is_parted_or_joined(agent: Api, join: bool) -> None:
+    parts = PARTED.replace("valley ", "valley\n\n")
+    if join:
+        assert follow(agent, parts, PARTED, "runs", "sea") == {"line": 1, "offset": 10}
+    else:
+        assert follow(agent, PARTED, parts, WHOLE) == {"line": 1, "offset": 10}
+
+
+def test_words_that_are_there_very_often(agent: Api) -> None:
+    ticks = "tick " * 200
+    new = f"First.\n\n{ticks}\n\nEnd."
+    assert follow(agent, ticks, new, "tick", nth=75) == {"line": 3, "offset": 375}
+
+
+def test_an_edit_beside_words_that_are_there_very_often(agent: Api) -> None:
+    ticks = "tick " * 200
+    assert follow(agent, ticks, ticks + "tock", "tick", nth=75) == {"line": 1, "offset": 375}
+
+
+def test_a_common_word_in_a_sentence_that_moved(agent: Api) -> None:
+    many = "\n\n".join(f"This is the row {n} of the table." for n in range(300))
+    sentence = "Only the heron waits for low water here."
+    old, new = f"{sentence} It rains.\n\n{many}", f"It rains.\n\n{many}\n\nThen. {sentence}"
+    assert follow(agent, old, new, "the") == {"line": 603, "offset": 11}
 
 
 def test_several_blocks_in_a_new_version(agent: Api) -> None:
