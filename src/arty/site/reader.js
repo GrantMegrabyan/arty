@@ -1,6 +1,6 @@
 import {copyText, icon, tools} from "./tools.js"
 import {hearPlace, holds, pageFrame} from "./page.js"
-import {boxOf, characters, findWords, paint, pointOf, sameWords, smallestAt, topOf} from "./highlight.js"
+import {boxOf, characters, findWords, overlap, paint, pointOf, sameWords, smallestAt, topOf} from "./highlight.js"
 import {pictureFolder, pictureSet} from "./pictures.js"
 import {main, params, el, link, button, author, date, api, alertBox, run, watch, reconcile} from "./app.js"
 
@@ -402,6 +402,11 @@ export async function reader(id) {
         if (old || t.written_on.file) return false
         return t.written_on.selection && t.now.state !== "earlier" ? !wordsOf(t) && t.now.line !== null :
             t.now.state === "changed"
+    }
+    // In the margin, only threads that share words with the open one need a way there from it.
+    function together(other, t) {
+        const a = wordsOf(other), b = t ? wordsOf(t) : picked
+        return !margin.matches || !a || !b || overlap(a, b)
     }
     function asWritten(t) {
         const {line, selection} = t.written_on
@@ -1083,7 +1088,7 @@ export async function reader(id) {
         const buttons = new Map()
         let shown = 0
         updateSheet = () => {
-            const related = visible.filter(other => lineOf(other) === line && line !== null)
+            const related = visible.filter(other => lineOf(other) === line && line !== null && together(other, t))
             if (t && line !== null && !related.includes(t)) related.push(t)
             const show = related.length > 0
             reconcile(tabs, show ? related.map((other, i) => {

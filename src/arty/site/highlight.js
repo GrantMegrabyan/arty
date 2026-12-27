@@ -80,6 +80,11 @@ export function smallestAt(found, line, x, y) {
         .sort((a, b) => a.words.size - b.words.size)[0]
 }
 
+export function overlap(a, b) {
+    return a.parts.some(one => b.parts.some(other =>
+        one.line === other.line && one.from < other.to && other.from < one.to))
+}
+
 function overlaps(all) {
     const edges = new Map()
     for (const {parts} of all) {
