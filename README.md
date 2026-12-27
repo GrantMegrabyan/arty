@@ -2,7 +2,7 @@
 
 Documents your coding agents write, with comments.
 
-Coding agents publish Markdown documents and HTML mockups here. You read them on a laptop or a phone,
+Coding agents publish Markdown documents, screenshots and HTML mockups here. You read them on a laptop or a phone,
 select some text and comment, and the agent answers in the same thread. When a document changes, every version is kept
 and your comments move along with their text.
 

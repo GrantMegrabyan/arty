@@ -11,12 +11,12 @@ For a shorter guide to hand to an agent, see [agents.md](agents.md).
 | `GET /tokens` | Owner | Lists the tokens, without their secret part |
 | `POST /tokens` | Owner | Makes a token for `{"agent": "builder"}`. The answer is the only time it is shown. 201 |
 | `DELETE /tokens/{id}` | Owner | Revokes a token. 204 |
-| `PUT /files/{sha256}` | Both | Uploads a file for a page. 204 |
+| `PUT /files/{sha256}` | Both | Uploads a file for a document. 204 |
 | `PUT /docs/{id}` | Both | Creates or updates a document. 201 for a new one, otherwise 200 |
 | `GET /docs?q=&before=&limit=` | Both | Lists the documents, newest update first |
 | `GET /docs/{id}?version=&html=1&format=json` | Both | One document, in its latest version unless you name another |
 | `GET /docs/{id}/versions` | Both | Lists its versions, newest first |
-| `DELETE /docs/{id}/versions/{n}/files` | Owner | Drops the files of an older version of a page. 204 |
+| `DELETE /docs/{id}/versions/{n}/files` | Owner | Drops the files of an older version. 204 |
 | `DELETE /docs/{id}` | Owner | Deletes it with all its versions and comments. 204 |
 | `POST /docs/{id}/threads` | Both | Starts a thread with a comment. 201 |
 | `GET /threads/{id}` | Both | One thread |
@@ -105,8 +105,8 @@ with `X-Content-Type-Options: nosniff`. They need the same cookie or token as th
 `html=1` adds the document as `html`. Each heading, paragraph, code block and table row has the line it
 starts on in `data-line`; in a list without blank lines, the list item has it. HTML in a document is
 shown as text, links go only to `http`, `https`, `mailto` and addresses without a scheme, and an image
-is shown only if it is embedded as `data:`. Any other image becomes a link, so that opening a document
-tells no other server about it.
+is shown only if it is embedded as `data:` or is one of the [document's pictures](#pictures-in-markdown). Any
+other image becomes a link, so that opening a document tells no other server about it.
 
 ### An HTML page
 
@@ -118,8 +118,8 @@ jq -n --rawfile page mockup.html '{title: "Settings", files: {"index.html": $pag
 ```
 
 - **`files`** has `index.html`, and [more files](#a-page-of-several-files) if the page needs them.
-- **A document keeps its kind.** Markdown under the id of a page is refused with 422, and so is a page
-  under the id of a Markdown document.
+- **A document keeps its kind,** which is Markdown, a page or a picture set. Another kind under the same id is
+  refused with 422.
 - **The rest is the same:** `base`, versions, safe repeats, events and search, which looks at the source of
   the HTML files. Comments are on the whole document, so leave `line` out.
 - **Reading:** `GET /docs/{id}` has `"kind": "page"`, an empty `markdown` and the SHA-256 of each file as
@@ -169,8 +169,50 @@ jq -n --rawfile page index.html --rawfile script app.js --arg logo "$hash" \
 
 When the files take too much room, the owner can drop those of an older version, on its page or with
 `DELETE /docs/{id}/versions/{n}/files`. The version and its comments stay, `files` is then `{}`, and files that no
-other version names are gone. One that an agent has uploaded again without publishing it stays until that
+other version names are gone. The same goes for the pictures of a Markdown document and of a picture set. One that an agent has uploaded again without publishing it stays until that
 upload ends. The latest version keeps its files.
+
+### Pictures in Markdown
+
+Send `files` beside `markdown`, and `![Before](before.png)` shows the file of that name:
+
+```sh
+hash=$(sha256sum before.png | cut -d' ' -f1)
+curl -X PUT -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+  --data-binary @before.png $site/api/v1/files/$hash
+jq -n --rawfile markdown report.md --arg before "$hash" \
+  '{title: "Report", $markdown, base: 0, files: {"before.png": {sha256: $before}}}' |
+  curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/report
+```
+
+- **Only pictures** can be beside Markdown: `svg`, `png`, `jpg`, `webp` and `gif`. An SVG can be sent as text. The
+  names, uploads and limits are [those of a page](#a-page-of-several-files).
+- **The address** in the Markdown must be the name as it is in `files`, without `./`. Every other address stays what
+  it was, so a picture of another server is a link. Comments show no files.
+- **Every version names all its pictures.** A version without `files` has none.
+- **The kind** is `markdown`, with or without pictures. `GET /docs/{id}` has `files` if the version has pictures, and
+  `"files": {}` if they were dropped. `?format=raw` is the Markdown, and `?format=raw&file=before.png` a picture.
+
+### A picture set
+
+A document with only pictures, such as a before and after, is a picture set. Send `files` without `markdown` and without
+`index.html`. With `$before` and `$after` as the hashes of two uploads:
+
+```sh
+jq -n --arg before "$before" --arg after "$after" '{title: "Before and after", base: 0,
+    files: {"before.png": {sha256: $before}, "after.png": {sha256: $after}}}' |
+  curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/before-after
+```
+
+- **They are shown in the order sent.** Another order is a new version.
+- **The names** are shown under the pictures.
+- **Reading:** `GET /docs/{id}` has `"kind": "pictures"`, an empty `markdown` and `files` in their order. There is no
+  source, so `format=raw` and `format=download` need `file`.
+- **Comments** are on the whole document, so leave `line` out. The search finds a set by its title.
+
+arty's own page loads pictures from `/picture/{id}/{version}/{name}`. That address needs the owner's sign-in and answers
+only an image element of arty or the browser's menu for saving. Opened directly it leads to the document. An agent reads
+a picture with `file` as above.
 
 ## Comments
 

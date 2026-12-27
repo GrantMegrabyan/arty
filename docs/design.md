@@ -79,6 +79,26 @@ Even your own agents quote web pages, so a document or a comment may hold anythi
 - **A comment is not a command.** The [page for agents](agents.md) says so, and that approval for anything
   with consequences belongs elsewhere.
 
+### A picture
+
+A picture may be hostile whatever its name says: an SVG has scripts, and a PNG can be HTML inside. arty's own page
+shows it, not a locked frame, so these apply:
+
+- **Only an `<img>` shows one.** There an SVG runs no script and loads nothing, so it tells no server that it was
+  opened. arty never puts an SVG into its page.
+- **The address answers only an image,** by `Sec-Fetch-Dest`. Opened directly or in a new tab, it leads to the document.
+  Chrome asks with `empty` when the owner saves a picture from the menu, and gets an attachment of no type.
+- **Its own policy** counts if that ever fails: `sandbox` without scripts, and nothing from elsewhere. The type is the
+  one of the name, with `nosniff`, so HTML called `a.png` stays a broken picture.
+- **It needs the owner's cookie.** arty's page sends it, so there is no key in the address that could be passed on.
+  `Cross-Origin-Resource-Policy` keeps out sites on a neighbouring address, which the cookie alone would let in.
+- **arty's policy did not change.** It allowed images from its own address before.
+- **Only the document's own names count.** The server turns a name in the Markdown into an address, and the reader
+  takes no other. A comment shows no files.
+
+A picture that was saved is a file like any other. An SVG opened from the disk can run its scripts there, without any
+of arty's rights.
+
 ### An HTML page
 
 A page is a document of its own kind, and its scripts do run. It is hostile until shown otherwise, so all of this

@@ -5,6 +5,8 @@ const paths = {
     full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
     window: "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
     panel: "M3 4h18v16H3zM15 4v16",
+    grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+    beside: "M3 5h8v14H3zM13 5h8v14h-8z",
     home: "M15 5l-7 7 7 7",
     source: "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
     rendered: "M3 5h18v14H3zM7 9h10M7 12h10M7 15h5",

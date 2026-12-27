@@ -620,3 +620,51 @@ header > a.icon { width: auto; text-decoration: none; font-size: 12px; flex: non
     }
     .panel > aside.compact { height: calc(var(--visible) - 80px) }
 }
+
+/* Picture sets */
+.set { min-height: 0; background: var(--wash) }
+.set .grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 22px 18px; padding: clamp(12px, 2vw, 28px);
+}
+.set .thumb {
+    align-self: start; padding: 0; white-space: normal; text-align: left; color: var(--ink);
+}
+.preview {
+    display: grid; place-items: center; aspect-ratio: 16 / 10; max-height: 68dvh;
+    width: 100%; contain: size; color: var(--muted); background: var(--paper);
+    outline: 1px solid var(--line);
+}
+.preview img { width: 100%; height: 100%; object-fit: contain; min-width: 0; min-height: 0 }
+.thumb:hover .preview { outline: 2px solid var(--accent) }
+.thumb .filename { display: block; padding: 7px 2px 3px }
+.enlarged { display: grid; height: 100%; grid-template-rows: auto minmax(0, 1fr) }
+.strip {
+    display: grid; grid-template-columns: 1fr auto 1fr auto; align-items: center;
+    padding: 3px 8px; background: var(--paper); border-bottom: 1px solid var(--line);
+}
+.strip .icon { width: auto; min-width: 40px; height: 40px; gap: 4px; padding: 0 8px }
+.strip > button:first-child { justify-self: start }
+.strip [aria-pressed] { justify-self: end }
+.steps { display: flex; align-items: center; font-size: 12px }
+.steps svg { transform: rotate(-90deg) }
+.steps .count { min-width: 9ch; text-align: center; white-space: nowrap }
+.sides { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    grid-template-rows: 100%; gap: 16px; padding: 0 16px 16px }
+.sides figure { margin: 0; display: grid; grid-template-rows: 38px minmax(0, 1fr) }
+.sides figcaption { overflow: auto; white-space: nowrap; line-height: 34px; font-size: 12px }
+.sides b { margin-right: 1ch; color: var(--muted) }
+.sides figure + figure b { color: var(--accent) }
+.frame { display: grid; place-items: center; contain: size; color: var(--muted) }
+.frame img { outline: 1px solid var(--line) }
+@media (max-width: 600px) {
+    .strip { padding-inline: 4px }
+    .strip .icon span { display: none }
+    .sides { grid-auto-flow: row; grid-template-rows: none; grid-auto-rows: minmax(0, 1fr);
+        gap: 0; padding: 0 8px 8px }
+}
+
+article .markdown img[src^="/picture/"] {
+    display: block; max-width: 100%; height: auto; margin-block: .7em;
+    border: 1px solid var(--line);
+}

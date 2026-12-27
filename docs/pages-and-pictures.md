@@ -1,7 +1,7 @@
 # Plan: HTML pages and pictures
 
-Steps 1 and 2 are built: [one HTML file](api.md#an-html-page) and [several](api.md#a-page-of-several-files).
-Steps 3 and 4 are not: pictures, and comments on a spot. Agents should be able to show mockups and
+Steps 1 to 3 are built: [one HTML file](api.md#an-html-page), [several](api.md#a-page-of-several-files), and pictures
+[in Markdown](api.md#pictures-in-markdown) and [in sets](api.md#a-picture-set). Step 4 is not: comments on a spot. Agents should be able to show mockups and
 screenshots. [No script from a Markdown document runs](design.md#documents-are-untrusted). A page is a new
 kind of document whose scripts run in a locked frame.
 
@@ -16,6 +16,11 @@ let an agent read what another has not published. A page cannot load its own `js
 count that as a connection, and `connect-src` stays `'none'`. The 1 GiB also counts what else the files take
 in the database, or many small files, names or searched texts could fill the disk. And dropping the files of a
 version is an event in the feed.
+
+Building step 3 settled what this plan left open. arty's own page shows the pictures, so they are not at `/page/` with a
+key but at `/picture/`, which needs the owner's cookie. The database did not change: that the pictures of a Markdown
+version were dropped is read from the feed. In a set another order is a new version.
+[design.md](design.md#a-picture) says what keeps a hostile picture harmless.
 
 ## What keeps a page locked in
 

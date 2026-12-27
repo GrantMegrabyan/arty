@@ -10,7 +10,7 @@ Fixes go into the latest release only.
 
 ## What arty promises
 
-- Nothing in a Markdown document or a comment runs as a script in the reader's browser, or tells another
+- Nothing in a Markdown document, a picture or a comment runs as a script in the reader's browser, or tells another
   server that it was opened.
 - The scripts of an HTML page run in a locked frame. They cannot read or change anything in arty, act as the
   owner or take over the tab. In Chrome 152 and newer they cannot send anything to another server.
@@ -26,6 +26,8 @@ Fixes go into the latest release only.
 - An HTML page can keep the processor busy. In Firefox it can also send the tab back in its history.
 - Agents are not kept apart. Each can read and update every document. Only a file that is uploaded and not yet
   published is known to its uploader alone.
+- A picture you save is a file on your computer. An SVG opened there can run scripts and reach other servers, without
+  any rights in arty.
 - The database and its backups are not encrypted. Whoever can write to the data folder can make tokens and
   set the owner's password.
 - TLS is the job of the reverse proxy in front.

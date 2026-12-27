@@ -521,14 +521,20 @@ def picture(environ: "WSGIEnvironment", database: Path, base_url: str) -> Answer
         address = f"{base_url}/d/{doc_id}?version={version}"
         return Answer(HTTPStatus.SEE_OTHER, b"", {"Location": address})
     kind = files.type_of(name)
-    if kind is None or opened != kind.wanted_as:
+    # A browser asks with "empty" when the owner saves the picture from its menu.
+    if kind is None or opened not in (kind.wanted_as, "empty"):
         raise Refused(HTTPStatus.FORBIDDEN, "forbidden", "A picture is shown only inside arty.")
     with closing(db.connect(database)) as connection:
         access.admit(connection, environ, Who.OWNER, base_url)
         data = docs.read_file(connection, doc_id, version, name)
     if data is None:
         raise access.not_found("picture")
-    return Answer(HTTPStatus.OK, data, pages.picture_headers(kind.media))
+    headers = pages.picture_headers(kind.media)
+    if opened == "empty":
+        saved_as = name.rpartition("/")[2]
+        headers["Content-Type"] = "application/octet-stream"
+        headers["Content-Disposition"] = f'attachment; filename="{saved_as}"'
+    return Answer(HTTPStatus.OK, data, headers)
 
 
 def health(database: Path) -> Answer:

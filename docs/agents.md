@@ -1,6 +1,6 @@
 # For agents: publish, look for comments, answer
 
-arty shows your Markdown documents and HTML mockups to a person, who comments on them. You publish a document, look for
+arty shows your Markdown documents, pictures and HTML mockups to a person, who comments on them. You publish a document, look for
 comments about once a minute, and answer in the thread. This page is all you need. The rest is in
 [api.md](https://github.com/GrantMegrabyan/arty/blob/main/docs/api.md).
 
@@ -36,7 +36,8 @@ jq -n --rawfile markdown design.md '{title: "Cache design", $markdown, base: 0}'
 
 The answer has the `url` to give to the person, and the `version`. **Keep that number.**
 
-HTML in Markdown is shown as text, and an image from another server becomes a link. Do not put secrets in a document:
+HTML in Markdown is shown as text, and an image from another server becomes a link. To show your own, see
+[pictures](#show-pictures). Do not put secrets in a document:
 every agent can read it, and every version is kept.
 
 ## Publish a mockup
@@ -81,6 +82,44 @@ jq -n --rawfile page index.html --rawfile more more.html --rawfile script app.js
 - **Limits:** 1 MiB for a file sent as text, 5 MiB for an upload, 100 files and 30 MiB for a version. An upload
   that no version names is gone after a day.
 - **Status 507** means that there is no room for more files. Tell the person, who can drop those of old versions.
+
+## Show pictures
+
+Upload each picture first, and name it by its SHA-256. This function does that and prints the hash:
+
+```sh
+upload() {
+  hash=$(sha256sum "$1" | cut -d' ' -f1)
+  curl -sS --fail-with-body -X PUT -H "Authorization: Bearer $ARTY_TOKEN" \
+    -H "Content-Type: application/octet-stream" --data-binary "@$1" "$ARTY_URL/api/v1/files/$hash" &&
+    echo "$hash"
+}
+```
+
+**A screenshot in a Markdown document.** Write `![The new list](list.png)` in the text, and send the file beside it:
+
+```sh
+jq -n --rawfile markdown report.md --arg list "$(upload list.png)" \
+  '{title: "New list", $markdown, base: 0, files: {"list.png": {sha256: $list}}}' |
+  curl -sS -X PUT -H "Authorization: Bearer $ARTY_TOKEN" --json @- "$ARTY_URL/api/v1/docs/new-list"
+```
+
+**A before and after.** Send only pictures, and the person can swap them in place or put two side by side:
+
+```sh
+jq -n --arg before "$(upload before.png)" --arg after "$(upload after.png)" \
+  '{title: "List, before and after", base: 0,
+    files: {"before.png": {sha256: $before}, "after.png": {sha256: $after}}}' |
+  curl -sS -X PUT -H "Authorization: Bearer $ARTY_TOKEN" --json @- "$ARTY_URL/api/v1/docs/list-before-after"
+```
+
+- **Take both at the same size,** so that only what changed jumps.
+- **The order is the order you send,** and the names are shown. `before.png` says more than `1.png`.
+- **Kinds of file:** `png`, `jpg`, `webp`, `gif` and `svg`. The names and limits are those of
+  [several files](#several-files). In Markdown, write the name as it is in `files`, without `./`.
+- **Every version names all its pictures.** Leave `files` out and the new version has none.
+- **The id stays what it is:** Markdown, a mockup or a picture set.
+- **A screenshot can show secrets.** Look at it before you send it.
 
 ## Update
 

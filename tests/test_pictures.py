@@ -148,7 +148,7 @@ def test_a_picture_is_for_the_owner_in_an_image(client: Client, agent: Api, cook
 
 @pytest.mark.parametrize("ending", ["svg", "png", "jpg", "webp", "gif"])
 @pytest.mark.parametrize(
-    "dest", [None, "", "empty", "iframe", "frame", "embed", "object", "script", "style", "worker"]
+    "dest", [None, "", "iframe", "frame", "embed", "object", "script", "style", "worker"]
 )
 def test_no_other_use(
     client: Client, agent: Api, cookie: str, ending: str, dest: str | None
@@ -160,6 +160,17 @@ def test_no_other_use(
     assert (status, headers["Content-Type"], b"svg" in body) == (403, "application/json", False)
     status, body, headers = get(client, path, "document", **signed_in(cookie))
     assert (status, body, headers["Location"]) == (303, b"", f"{BASE_URL}/d/set?version=1")
+
+
+def test_saving_a_picture_from_the_menu(client: Client, agent: Api, cookie: str) -> None:
+    put(agent, {"a/b.svg": SVG})
+    path = "/picture/set/1/a/b.svg"
+    status, body, headers = get(client, path, "empty", **signed_in(cookie))
+    assert (status, body) == (200, SVG.encode())
+    assert headers["Content-Type"] == "application/octet-stream"
+    assert headers["Content-Disposition"] == 'attachment; filename="b.svg"'
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert get(client, path, "empty")[0] == 401
 
 
 def test_nobody_else_reads_a_picture(

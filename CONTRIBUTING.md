@@ -74,7 +74,8 @@ the time and memory spent on one document. What goes over them is left plain.
 through without them. If you change a protection, add the attack it stops. The tests need a browser that
 knows `Connection-Allowlist`, as the Chromium that Playwright installs does.
 
-A file of a page may be hostile whatever its type. Serve one only through `page` or `read_file` in `src/arty/app.py`.
+A file may be hostile whatever its type. Serve one only through `page`, `picture` or `read_file` in `src/arty/app.py`,
+and show a picture only with an `<img>`. `tests/test_picture_attacks.py` tries what a hostile picture can do.
 
 ## Carrying threads
 

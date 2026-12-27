@@ -12,9 +12,14 @@ The database changes. The upgrade does that by itself and leaves the old one bes
 - A page can have several files: more HTML files with links between them, scripts, styles, pictures and fonts.
   Text is sent in `files` as before. Anything else is uploaded first with the new `PUT /files/{sha256}` and
   then named by its hash.
+- A Markdown document can have pictures. Send them as `files` beside `markdown`, and `![Before](before.png)` shows the
+  file of that name. Pictures of other servers are still links.
+- A document with only pictures is a picture set, for a before and after. It opens as a grid. Enlarged, the arrow keys
+  or a swipe swap the pictures in place, and two can stand side by side.
+- `GET /docs/{id}` has the new `kind` `pictures`, and `files` for Markdown with pictures.
 - The files of all documents may have 1 GiB together, and the database and each backup can grow by that much.
   An upload that no version names is removed after a day.
-- The owner can drop the files of an older version of a page. The version and its comments stay. The feed has the new
+- The owner can drop the files of an older version. The version and its comments stay. The feed has the new
   event `files_dropped` for it.
 
 ## 0.7.0
