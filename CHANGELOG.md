@@ -4,7 +4,7 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
-## Unreleased
+## 0.8.0
 
 The database changes. The upgrade does that by itself and leaves the old one beside it as
 `arty.db.before-6`. To go back to 0.7.0, [restore that copy](README.md#restore).
@@ -21,6 +21,9 @@ The database changes. The upgrade does that by itself and leaves the old one bes
   An upload that no version names is removed after a day.
 - The owner can drop the files of an older version. The version and its comments stay. The feed has the new
   event `files_dropped` for it.
+- The tests ran the pages of several files and the pictures in Chromium 161. The attacks by pictures and the tests
+  of their view also ran in Chrome 158 and Firefox 162, without the swipe in Firefox. Neither has been tried
+  in Safari or on a real phone.
 
 ## 0.7.0
 
