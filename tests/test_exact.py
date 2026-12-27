@@ -151,6 +151,21 @@ def test_white_space_at_the_ends(agent: Api, owner: Api) -> None:
     assert now["state"] == "same"
 
 
+@pytest.mark.parametrize(
+    ("a", "b", "count"),
+    [
+        ("", "", 0),
+        ("", " ", 0),
+        ("  a", "  b", 2),
+        ("  ", "    ", 2),
+        ("    ", "  ", 2),
+        ("a ", " ", 0),
+    ],
+)
+def test_the_same_at_the_start(a: str, b: str, count: int) -> None:
+    assert selection.alike(a, b) == count
+
+
 POINT = {"line": 3, "offset": 0}
 WRONG: list[Any] = [
     "river",

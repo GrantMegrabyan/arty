@@ -35,7 +35,9 @@ uv run pytest
 ```
 
 The tests run in several processes, one for each processor. `uv run pytest -n 0` runs them in one, for a
-debugger. The attacks are in two groups, so that at most two batches run at a time. Run
+debugger. CI runs Python 3.12 and 3.15:
+`UV_PROJECT_ENVIRONMENT=/tmp/arty-3.15 uv run --python 3.15 pytest` runs them on another version and
+leaves `.venv` as it is. The attacks are in two groups, so that at most two batches run at a time. Run
 `uv run playwright install chromium` once for the page tests. They skip locally if Chromium is missing and are required in CI. Once the
 packages and browser are installed, tests use temporary databases and need no network. A change in behaviour
 comes with a test.

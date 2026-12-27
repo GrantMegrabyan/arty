@@ -3,7 +3,6 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from os.path import commonprefix
 from typing import NamedTuple
 
 from arty.carry import SIMILAR, pair, squeeze
@@ -123,6 +122,13 @@ def lines_of(text: str) -> tuple[int, int]:
     return lead.rfind("\n") + 1, line_break if line_break >= 0 else len(text)
 
 
+def alike(a: str, b: str) -> int:
+    count, most = 0, min(len(a), len(b))
+    while count < most and a[count] == b[count]:
+        count += 1
+    return count
+
+
 def check(text: Text, span: Span, quote: str) -> Span:
     """The span, if the quote is what the document has there."""
     for point in span:
@@ -185,11 +191,11 @@ class Comparison:
         if start < 0:
             old = self.old.blocks[was.block].text[: was.start]
             new = self.new.blocks[now.block].text[: now.start]
-            start = -len(commonprefix([old[start:][::-1], new[::-1]]))
+            start = -alike(old[start:][::-1], new[::-1])
         if end > 0:
             old = self.old.blocks[was_last.block].text[was_last.end :]
             new = self.new.blocks[now_last.block].text[now_last.end :]
-            end = len(commonprefix([old[:end], new]))
+            end = alike(old[:end], new)
         return Span(
             Point(self.new.blocks[now.block].line, now.start + start),
             Point(self.new.blocks[now_last.block].line, now_last.end + end),
