@@ -43,6 +43,7 @@ ASSETS = {
     "/site/app.js": ("app.js", "text/javascript"),
     "/site/reader.js": ("reader.js", "text/javascript"),
     "/site/page.js": ("page.js", "text/javascript"),
+    "/site/pictures.js": ("pictures.js", "text/javascript"),
     "/site/style.css": ("style.css", "text/css"),
 }
 
@@ -74,11 +75,14 @@ class Call:
     def files(self) -> dict[str, bytes | str] | None:
         if "files" not in self.body:
             return None
-        if "markdown" in self.body:
-            raise invalid("Send either markdown or files, not both.")
         named = self.body["files"]
-        if not isinstance(named, dict) or pages.INDEX not in named:
-            raise invalid(f"files must have {pages.INDEX}.")
+        if not isinstance(named, dict):
+            raise invalid("files must be an object with the files by their names.")
+        beside_markdown, only_pictures = "markdown" in self.body, all(map(files.is_picture, named))
+        if beside_markdown and not only_pictures:
+            raise invalid("Beside markdown, files can only have pictures.")
+        if not beside_markdown and files.INDEX not in named and not (named and only_pictures):
+            raise invalid(f"files must have {files.INDEX}, or only pictures.")
         if len(named) > files.MAX_FILES:
             raise invalid(f"files must have {files.MAX_FILES} files or fewer.")
         return {name: sent_file(name, file) for name, file in named.items()}
@@ -205,7 +209,8 @@ def revoke_token(call: Call) -> Answer:
 def publish(call: Call) -> Answer:
     doc_id, title = call.path["id"], call.text("title")
     sent = call.files()
-    markdown = call.sized_text("markdown", docs.MAX_MARKDOWN) if sent is None else ""
+    only_files = sent is not None and "markdown" not in call.body
+    markdown = None if only_files else call.sized_text("markdown", docs.MAX_MARKDOWN)
     base = call.whole_number("base")
     if not docs.valid_id(doc_id):
         raise invalid(
@@ -260,8 +265,8 @@ def read_doc(call: Call) -> Answer:
     if doc is None:
         raise access.not_found("document")
     output = call.query.get("format", "json")
-    if "file" in call.query or (output in ("raw", "download") and doc["kind"] == "page"):
-        return read_file(call, doc["version"], output)
+    if "file" in call.query or (output in ("raw", "download") and doc["kind"] != "markdown"):
+        return read_file(call, doc["version"], output, doc["kind"])
     if output in ("raw", "download"):
         headers = {"Content-Type": "text/plain; charset=utf-8"}
         if output == "download":
@@ -270,21 +275,27 @@ def read_doc(call: Call) -> Answer:
     if output != "json":
         raise bad_request("format must be json, raw or download.")
     if html == "1":
-        doc["html"] = render(doc["markdown"])
+        id_and_version = doc["id"], doc["version"]
+        pictures = {
+            name: pages.picture_address(*id_and_version, name) for name in doc.get("files", {})
+        }
+        doc["html"] = render(doc["markdown"], pictures=pictures)
     elif html == "comments":
         del doc["markdown"]
     if html != "0":
         render_comments(doc["threads"])
-    if doc.get("files") and call.caller.kind == "person":
+    if doc["kind"] == "page" and doc["files"] and call.caller.kind == "person":
         key = call.keys.make(doc["id"], doc["version"], docs.hashes_of(doc))
-        doc["page_url"] = f"{call.base_url}/page/{key}/{pages.INDEX}"
+        doc["page_url"] = f"{call.base_url}/page/{key}/{files.INDEX}"
     return Answer(HTTPStatus.OK, call.with_url(doc))
 
 
-def read_file(call: Call, version: int, output: str) -> Answer:
+def read_file(call: Call, version: int, output: str, kind_of_doc: str) -> Answer:
     if output not in ("raw", "download"):
         raise bad_request("file needs format=raw or format=download.")
-    doc_id, name = call.path["id"], call.query.get("file", pages.INDEX)
+    if "file" not in call.query and kind_of_doc == "pictures":
+        raise bad_request("Say which picture with file, such as file=before.png.")
+    doc_id, name = call.path["id"], call.query.get("file", files.INDEX)
     data = docs.read_file(call.db, doc_id, version, name)
     if data is None:
         raise access.not_found("file")
@@ -292,7 +303,7 @@ def read_file(call: Call, version: int, output: str) -> Answer:
     text = kind is not None and kind.text
     headers = {"Content-Type": "text/plain; charset=utf-8" if text else "application/octet-stream"}
     if output == "download" or not text:
-        saved_as = f"{doc_id}.html" if name == pages.INDEX else name.rpartition("/")[2]
+        saved_as = f"{doc_id}.html" if name == files.INDEX else name.rpartition("/")[2]
         headers["Content-Disposition"] = f'attachment; filename="{saved_as}"'
     return Answer(HTTPStatus.OK, data, headers)
 
@@ -449,6 +460,8 @@ def respond(
             )
         if path.startswith("/page/"):
             return page(environ, database, base_url, keys)
+        if path.startswith("/picture/"):
+            return picture(environ, database, base_url)
     if (method, path) == ("GET", "/health"):
         return health(database)
     for route in ROUTES:
@@ -495,6 +508,27 @@ def page(environ: "WSGIEnvironment", database: Path, base_url: str, keys: pages.
     if data is None or kind is None:
         raise access.not_found("page")
     return Answer(HTTPStatus.OK, pages.served(name, data), pages.headers(base_url, key, kind.media))
+
+
+def picture(environ: "WSGIEnvironment", database: Path, base_url: str) -> Answer:
+    """A picture for arty's own page, which sends the owner's cookie, so no key is needed."""
+    found = re.fullmatch("/picture/([^/]+)/([0-9]{1,18})/(.+)", environ["PATH_INFO"])
+    if found is None or not docs.valid_id(found[1]) or not files.is_picture(found[3]):
+        raise access.not_found("picture")
+    doc_id, version, name = found[1], int(found[2]), found[3]
+    opened = environ.get("HTTP_SEC_FETCH_DEST")
+    if opened == "document":
+        address = f"{base_url}/d/{doc_id}?version={version}"
+        return Answer(HTTPStatus.SEE_OTHER, b"", {"Location": address})
+    kind = files.type_of(name)
+    if kind is None or opened != kind.wanted_as:
+        raise Refused(HTTPStatus.FORBIDDEN, "forbidden", "A picture is shown only inside arty.")
+    with closing(db.connect(database)) as connection:
+        access.admit(connection, environ, Who.OWNER, base_url)
+        data = docs.read_file(connection, doc_id, version, name)
+    if data is None:
+        raise access.not_found("picture")
+    return Answer(HTTPStatus.OK, data, pages.picture_headers(kind.media))
 
 
 def health(database: Path) -> Answer:

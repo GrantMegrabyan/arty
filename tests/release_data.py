@@ -30,6 +30,9 @@ SECOND = FIRST.replace("one hour", "one day").replace("We use a second cache.\n\
 PAGE = "<!doctype html><title>Settings</title><script src=js/app.js></script><h1>Settings</h1><p>"
 PICTURE = b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
 
+DRAWING = '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>'
+REPORT = "# Report\n\n![Before](before.gif)\n"
+
 
 def write(agent: Api, owner: Api, upload: Callable[[bytes], object]) -> None:
     def start(doc: str, line: int | None, body: str) -> str:
@@ -53,6 +56,12 @@ def write(agent: Api, owner: Api, upload: Callable[[bytes], object]) -> None:
         assert agent("PUT", "/docs/settings-page", page)[0] in (200, 201)
         if not base:
             start("settings-page", None, "Larger, please.")
+
+    files = {"before.gif": upload(PICTURE), "after.svg": DRAWING}
+    pictures = {"title": "Before and after", "files": files, "base": 0}
+    assert agent("PUT", "/docs/before-after", pictures)[0] == 201
+    report = {"title": "Report", "markdown": REPORT, "files": files, "base": 0}
+    assert agent("PUT", "/docs/report", report)[0] == 201
 
 
 def main() -> None:

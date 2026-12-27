@@ -1,7 +1,7 @@
 import re
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from html import escape
@@ -109,7 +109,7 @@ class Html(RendererHTML):
         address = str(token.attrs.get("src", ""))
         title = {"title": token.attrs["title"]} if "title" in token.attrs else {}
         text = self.renderInlineAsText(token.children, options, env)
-        if IMAGE.fullmatch(address):
+        if address and (token.meta.get("picture") or IMAGE.fullmatch(address)):
             token.attrs = {"src": address, "alt": text, **title}
             return f"<img{self.renderAttrs(token)}>"
         shown = escape(text.strip() or address)
@@ -125,20 +125,23 @@ class Parser(MarkdownIt):
         return scheme is None or scheme[1].lower() in SCHEMES or bool(IMAGE.fullmatch(url))
 
 
-def render(markdown: str, limits: Limits | None = None) -> str:
+def render(
+    markdown: str, limits: Limits | None = None, pictures: Mapping[str, str] | None = None
+) -> str:
+    """Pictures has the address of each file that the text can show by its name."""
     with RENDERING:
         try:
-            return render_blocks(markdown, limits or Limits())
+            return render_blocks(markdown, limits or Limits(), pictures or {})
         except TooMany:
             return f'<pre data-line="1"><code>{escape(markdown)}</code></pre>\n'
 
 
-def render_blocks(markdown: str, limits: Limits) -> str:
+def render_blocks(markdown: str, limits: Limits, pictures: Mapping[str, str]) -> str:
     parser = new_parser(limits)
     env: EnvType = {}
     tokens = parser.parse(markdown, env)
     name_blocks(tokens)
-    tidy_links(tokens, limits)
+    tidy_links(tokens, limits, pictures)
     colour_code(tokens, limits.colour)
     for token in tokens:
         align = str(token.attrs.pop("style", "")).removeprefix("text-align:")
@@ -220,10 +223,13 @@ def name_blocks(tokens: Sequence[Token]) -> None:
         named.attrSet("data-line", str(token.map[0] + 1))
 
 
-def tidy_links(tokens: Sequence[Token], limits: Limits) -> None:
+def tidy_links(tokens: Sequence[Token], limits: Limits, pictures: Mapping[str, str]) -> None:
     for block in tokens:
         in_link = False
         for token in block.children or ():
+            if token.type == "image" and (picture := pictures.get(str(token.attrs["src"]))):
+                token.attrs["src"] = picture
+                token.meta["picture"] = True
             if token.type in ("link_open", "image"):
                 limits.addresses -= sum(len(str(value)) for value in token.attrs.values())
                 if limits.addresses < 0:

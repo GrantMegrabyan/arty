@@ -112,6 +112,8 @@ def site(browser: Browser, tmp_path_factory: pytest.TempPathFactory) -> Iterator
         access.make_token(connection, "builder")
         agent = access.Caller("agent", 1, "builder")
         docs.publish(connection, "secret", "Secret", SECRET, 0, agent)
+        picture = f"""<svg xmlns="http://www.w3.org/2000/svg" width="7"><!-- {SECRET} --></svg>"""
+        docs.publish(connection, "shown", "Shown", None, 0, agent, {"secret.svg": picture.encode()})
     with serving(lambda base: Weakened(path, base)) as (base, weakened):
         site = Site(browser, path, base, weakened)
         try:

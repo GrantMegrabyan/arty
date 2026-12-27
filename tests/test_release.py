@@ -91,7 +91,8 @@ def test_the_next_released_database(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         text=True,
     ).stdout
     assert f"PRAGMA user_version={len(db.MIGRATIONS)};" in made
-    assert "settings-page" in open_released(made, tmp_path, monkeypatch)
+    listed = open_released(made, tmp_path, monkeypatch)
+    assert {"settings-page", "before-after", "report"} <= set(listed)
 
 
 def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -115,10 +116,13 @@ def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     for doc_id, stored, counted in client.rows(
         "SELECT id, length(CAST(search AS BLOB)), search_bytes FROM docs"
     ):
-        assert counted == (stored if doc_id == "settings-page" else 0)
+        assert counted == (stored if doc_id in ("settings-page", "before-after") else 0)
     if listed:
-        assert listed == {"settings-page": (2, 1)}
+        assert listed.pop("settings-page") == (2, 1)
         read_page(client, owner)
+    if listed:
+        assert listed == {"before-after": (1, 0), "report": (1, 0)}
+        read_pictures(owner)
     threads = owner("GET", "/docs/cache-design")[1]["threads"]
     assert [
         (thread["now"]["state"], thread["resolved"], [c["body"] for c in thread["comments"]])
@@ -133,7 +137,7 @@ def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     events = owner("GET", "/events")[1]["events"]
     kinds = [event["type"] for event in events if event["doc"]["id"] == "cache-design"]
     assert sorted(kinds) == sorted(["published"] * 2 + ["comment"] * 6 + ["resolved"])
-    return ["cache-design", *listed]
+    return [doc["id"] for doc in owner("GET", "/docs")[1]["docs"]]
 
 
 def read_page(client: Client, owner: Api) -> None:
@@ -149,6 +153,16 @@ def read_page(client: Client, owner: Api) -> None:
         [thread] = doc["threads"]
         assert [comment["body"] for comment in thread["comments"]] == ["Larger, please."]
         assert thread["written_on"]["version"] == 1
+
+
+def read_pictures(owner: Api) -> None:
+    for doc_id, kind in (("before-after", "pictures"), ("report", "markdown")):
+        doc = owner("GET", f"/docs/{doc_id}?html=1")[1]
+        assert (doc["kind"], list(doc["files"])) == (kind, ["before.gif", "after.svg"])
+        for name, file in doc["files"].items():
+            source = owner("GET", f"/docs/{doc_id}?format=raw&file={name}")[1]
+            assert sha256(source).hexdigest() == file["sha256"]
+        assert ('src="/picture/report/1/before.gif"' in doc["html"]) == (doc_id == "report")
 
 
 def test_the_sample_unit_starts_arty() -> None:

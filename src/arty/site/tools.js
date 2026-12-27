@@ -76,7 +76,9 @@ export function tools(doc, change, remove, drop) {
     status = el("div", "toast")
     status.role = "status"
     const page = doc.kind === "page"
-    const dropped = page && !doc.files["index.html"]
+    const wide = page || doc.kind === "pictures"
+    const dropped = doc.files && !Object.keys(doc.files).length
+    const noSource = wide && (dropped || !page)
     const view = button("", change)
     const markdown = icon(button("", () => copyText(doc.markdown)), "copy", "Copy Markdown", "c")
     const address = icon(button("", () => copyText(location.href)), "link", "Copy link", "l")
@@ -101,10 +103,10 @@ export function tools(doc, change, remove, drop) {
     document.addEventListener("themechange", showTheme)
     const help = el("dialog", "help", el("h2", "", "Keyboard shortcuts"))
     const show = icon(button("", () => help.showModal()), "help", "Keyboard shortcuts", "?")
-    const keys = {...(page ? {} : {m:view, c:markdown}), l:address,
-        ...(dropped ? {} : {r:raw, d:download}), t:theme, "?":show}
-    view.hidden = markdown.hidden = page
-    raw.hidden = download.hidden = dropped
+    const keys = {...(wide ? {} : {m:view, c:markdown}), l:address,
+        ...(noSource ? {} : {r:raw, d:download}), t:theme, "?":show}
+    view.hidden = markdown.hidden = wide
+    raw.hidden = download.hidden = noSource
     for (const [key, control] of Object.entries(keys)) {
         help.append(el("div", "row", {m:"Switch view", t:"Change theme"}[key] || control.ariaLabel,
             el("kbd", "", key)))
@@ -146,6 +148,6 @@ export function tools(doc, change, remove, drop) {
     })
     main.append(help, status)
     const controls = el("div", "tools", view, markdown, address, more, extra)
-    if (page) extra.prepend(address)
+    if (wide) extra.prepend(address)
     return controls
 }

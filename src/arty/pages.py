@@ -8,7 +8,6 @@ from pathlib import Path
 
 from arty import docs
 
-INDEX = "index.html"
 KEY_LIFE = 12 * 60 * 60
 KEY = re.compile("([a-z0-9-]{1,80})[.]([0-9]{1,18})[.]([0-9]{1,18})[.]([0-9a-f]{64})")
 SITE = Path(__file__).with_name("site")
@@ -69,6 +68,25 @@ def headers(base_url: str, key: str, media: str) -> dict[str, str]:
         ),
         "Connection-Allowlist": "(response-origin)",
         "Access-Control-Allow-Origin": "*",
+        "Referrer-Policy": "no-referrer",
+        "X-DNS-Prefetch-Control": "off",
+    }
+
+
+def picture_address(doc_id: str, version: int, name: str) -> str:
+    return f"/picture/{doc_id}/{version}/{name}"
+
+
+def picture_headers(media: str) -> dict[str, str]:
+    """For a picture in arty's own page. The policy counts if it is ever opened by itself."""
+    return {
+        "Content-Type": media,
+        "Content-Security-Policy": (
+            "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
+            "form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox"
+        ),
+        "Connection-Allowlist": "(response-origin)",
+        "Cross-Origin-Resource-Policy": "same-origin",
         "Referrer-Policy": "no-referrer",
         "X-DNS-Prefetch-Control": "off",
     }

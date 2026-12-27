@@ -158,6 +158,23 @@ def test_an_embedded_image_is_shown() -> None:
     assert checked(f"[![A dot]({PIXEL})](https://example.com)").all("img")
 
 
+def test_a_picture_of_the_document_is_shown_by_its_name() -> None:
+    pictures = {"a.png": "/picture/x/1/a.png"}
+    for text, shown in {
+        "![A *dot*](a.png)": '<img src="/picture/x/1/a.png" alt="A dot">',
+        "![A dot][a.png]\n\n[a.png]: a.png": '<img src="/picture/x/1/a.png" alt="A dot">',
+        "![A dot](b.png)": '<a href="b.png" rel="noopener noreferrer">A dot</a>',
+        "[A dot](a.png)": '<a href="a.png" rel="noopener noreferrer">A dot</a>',
+    }.items():
+        assert render(text, pictures=pictures) == f'<p data-line="1">{shown}</p>\n'
+
+
+def test_a_repeated_picture_does_not_grow_without_end() -> None:
+    pictures = {"a.png": "/picture/" + "x" * 300}
+    html = render("![a]\n" * 200_000 + "\n[a]: a.png", pictures=pictures)
+    assert len(html) < 3 * renderer.MAX_ADDRESSES
+
+
 def test_an_embedded_image_is_no_address_for_a_link() -> None:
     for markdown in (f"[x]({PIXEL})", f"<{PIXEL}>", f"[x]\n\n[x]: {PIXEL}"):
         assert checked(markdown).all("a") == [{"rel": "noopener noreferrer"}]

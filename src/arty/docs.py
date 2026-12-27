@@ -13,7 +13,7 @@ from arty.render import blocks
 
 MAX_MARKDOWN = 1024 * 1024
 MAX_TITLE = 200
-KINDS = {"markdown": "Markdown", "page": "an HTML page"}
+KINDS = {"markdown": "Markdown", "page": "an HTML page", "pictures": "a picture set"}
 AUTHOR = (
     " LEFT JOIN people ON people.id = versions.person_id"
     " LEFT JOIN agents ON agents.id = versions.agent_id"
@@ -46,13 +46,14 @@ def publish(
     db: sqlite3.Connection,
     doc_id: str,
     title: str,
-    markdown: str,
+    markdown: str | None,
     base: int,
     author: Caller,
     sent: Mapping[str, bytes | str] | None = None,
 ) -> tuple[int, bool, dict[str, list[str]]]:
     """Of the files sent, bytes are what is in one, and a string is the hash of an upload."""
-    kind = "markdown" if sent is None else "page"
+    kind = "page" if files.INDEX in (sent or {}) else "pictures" if markdown is None else "markdown"
+    markdown = markdown or ""
     hashes = {
         name: files.digest(file) if isinstance(file, bytes) else file
         for name, file in (sent or {}).items()
@@ -72,7 +73,10 @@ def publish(
                 f"This document is {KINDS[row[3]]}, and stays that."
                 f" Publish {KINDS[kind]} under another id.",
             )
-        if row and row[1:3] == (title, markdown) and hashes == find_files(db, doc_id, latest):
+        same = row and row[1:3] == (title, markdown) and hashes == find_files(db, doc_id, latest)
+        if same and kind == "pictures":
+            same = list(hashes) == list(find_files(db, doc_id, latest))
+        if same:
             return latest, False, threads.nothing_moved()
         if base != latest:
             raise Refused(
@@ -90,7 +94,15 @@ def publish(
             " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title,"
             " latest = excluded.latest, updated_at = excluded.updated_at, search = excluded.search,"
             " search_bytes = excluded.search_bytes",
-            (doc_id, title, latest + 1, now, now, search, len(search.encode()) if sent else 0),
+            (
+                doc_id,
+                title,
+                latest + 1,
+                now,
+                now,
+                search,
+                0 if kind == "markdown" else len(search.encode()),
+            ),
         )
         edits, moved = {}, threads.nothing_moved()
         if row:
@@ -118,6 +130,11 @@ def publish(
 def find_files(db: sqlite3.Connection, doc_id: str, version: int) -> dict[str, str]:
     sql = "SELECT name, hash FROM version_files WHERE doc_id = ? AND n = ? ORDER BY position"
     return dict(db.execute(sql, (doc_id, version)))
+
+
+def were_dropped(db: sqlite3.Connection, doc_id: str, version: int) -> bool:
+    sql = "SELECT 1 FROM events WHERE type = 'files_dropped' AND doc_id = ? AND version = ?"
+    return db.execute(sql, (doc_id, version)).fetchone() is not None
 
 
 def hashes_of(doc: dict[str, Any]) -> dict[str, str]:
@@ -185,6 +202,7 @@ def read(db: sqlite3.Connection, doc_id: str, version: int | None) -> dict[str, 
             return None
         title, n, latest, at, markdown, kind, *author = row
         hashes = find_files(db, doc_id, n)
+        dropped = n != latest and were_dropped(db, doc_id, n)
         listed = threads.of_doc(db, doc_id, None if n == latest else n)
     listed_files = {name: {"sha256": file_hash} for name, file_hash in hashes.items()}
     return {
@@ -196,7 +214,7 @@ def read(db: sqlite3.Connection, doc_id: str, version: int | None) -> dict[str, 
         "by": by(*author),
         "at": at,
         "markdown": markdown,
-        **({} if kind == "markdown" else {"files": listed_files}),
+        **({"files": listed_files} if kind != "markdown" or hashes or dropped else {}),
         "threads": listed,
     }
 
@@ -237,13 +255,14 @@ def drop_files(db: sqlite3.Connection, doc_id: str, version: int, author: Caller
         if row is None:
             raise not_found("version")
         latest, kind = row
-        if kind == "markdown" or version == latest:
+        named = (doc_id, version)
+        has_files = kind != "markdown" or find_files(db, *named) or were_dropped(db, *named)
+        if version == latest or not has_files:
             raise Refused(
                 HTTPStatus.UNPROCESSABLE_ENTITY,
                 "invalid",
-                "Only an older version of an HTML page can lose its files.",
+                "Only an older version that has files can lose them.",
             )
-        named = (doc_id, version)
         hashes = db.execute(
             "SELECT DISTINCT hash FROM version_files WHERE doc_id = ? AND n = ?", named
         ).fetchall()

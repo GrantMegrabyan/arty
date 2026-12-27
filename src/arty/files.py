@@ -7,6 +7,7 @@ from http import HTTPStatus
 
 from arty.access import Caller, Refused, moment
 
+INDEX = "index.html"
 MAX_NAME = 200
 MAX_TEXT = 1024 * 1024
 MAX_FILE = 5 * 1024 * 1024
@@ -41,7 +42,7 @@ SEEN = (
     "SELECT EXISTS (SELECT 1 FROM version_files WHERE hash = ?1) OR EXISTS"
     " (SELECT 1 FROM uploads WHERE hash = ?1 AND person_id IS ?2 AND agent_id IS ?3)"
 )
-# What the files of pages take in the database, with their names and the text for the search.
+# What the files take in the database, with their names and the text for the search.
 USED = (
     f"SELECT (SELECT coalesce(sum(length(data) + {ROW}), 0) FROM files)"
     f" + {ENTRY} * ((SELECT count(*) FROM version_files) + (SELECT count(*) FROM uploads))"
@@ -51,6 +52,11 @@ USED = (
 
 def type_of(name: str) -> Type | None:
     return TYPES.get(name.rpartition(".")[2]) if "." in name else None
+
+
+def is_picture(name: str) -> bool:
+    kind = type_of(name)
+    return kind is not None and kind.wanted_as == "image"
 
 
 def valid_name(name: str) -> bool:

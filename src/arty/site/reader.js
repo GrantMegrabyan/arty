@@ -1,10 +1,12 @@
 import {copyText, icon, tools} from "./tools.js"
 import {holds, pageFrame} from "./page.js"
+import {pictureAddress, pictureSet} from "./pictures.js"
 import {main, params, el, link, button, author, date, api, alertBox, run, watch, reconcile} from "./app.js"
 
 // Only the renderer's HTML fields pass through here. Parse in an inert template,
 // then copy the Markdown vocabulary without styles, handlers, IDs or form controls.
-function markdown(html, blocks = false) {
+// Own is where the pictures of a document are. A comment has none.
+function markdown(html, blocks = false, own = null) {
     const template = document.createElement("template")
     template.innerHTML = html
     const allowed = new Set(("p h1 h2 h3 h4 h5 h6 ul ol li blockquote pre code " +
@@ -30,7 +32,8 @@ function markdown(html, blocks = false) {
             if (tag === "img") {
                 node.alt = child.getAttribute("alt") || ""
                 const src = child.getAttribute("src") || ""
-                if (/^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) node.src = src
+                if (/^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src) ||
+                    (own && src.startsWith(own))) node.src = src
             }
             if (tag === "ol") node.start = child.start
             if (["span", "th", "td"].includes(tag)) {
@@ -91,7 +94,9 @@ export async function reader(id) {
         versions.add(new Option("v" + v.n, v.n, false, v.n === doc.version))
     }
     const page = doc.kind === "page"
-    let source = !page && params.get("view") === "source"
+    // A page and a picture set fill the window, and comments open over them.
+    const wide = page || doc.kind === "pictures"
+    let source = !wide && params.get("view") === "source"
     function address(version) {
         const query = new URLSearchParams()
         if (version) query.set("version", version)
@@ -110,7 +115,8 @@ export async function reader(id) {
         }
     }, "danger")
     const drop = button("", () => {
-        if (confirm("Drop the files of version " + doc.version + "? It can then no longer be shown. " +
+        if (confirm("Drop the files of version " + doc.version + "? " +
+            (wide ? "It" : "Its pictures") + " can then no longer be shown. " +
             "Its comments stay. This cannot be undone.")) {
             run(drop, error, async () => {
                 await api(path + "/versions/" + doc.version + "/files", "DELETE")
@@ -118,7 +124,7 @@ export async function reader(id) {
             })
         }
     }, "danger")
-    const article = addCopyButtons(markdown(doc.html, true))
+    const article = addCopyButtons(markdown(doc.html, true, pictureAddress(doc, "")))
     const blocks = new Map([...article.querySelectorAll("[data-line]")].map(b =>
         [Number(b.dataset.line), b]))
     const gutter = el("div", "gutter")
@@ -139,11 +145,11 @@ export async function reader(id) {
     if (!old) bar.append(icon(button("", () => open(null)), "comment", "Comment"))
     const title = el("h1", "", doc.title)
     title.title = doc.title
-    const actions = tools(doc, changeView, remove, page && old && drop)
+    const actions = tools(doc, changeView, remove, old && doc.files && drop)
     const view = actions.firstChild
     const activeView = el("span", "view")
     activeView.ariaCurrent = "true"
-    activeView.hidden = page
+    activeView.hidden = wide
     actions.insertBefore(activeView, view.nextSibling)
     const back = icon(link("", "/"), "home", "Documents")
     back.append(el("span", "", "Documents"))
@@ -161,11 +167,15 @@ export async function reader(id) {
     main.querySelector("nav").replaceWith(header)
     const notices = el("div", "notices", error)
     header.append(notices)
-    if (old && !page) main.append(el("p", "notice", "Older version · Read only. ", latest))
+    const dropped = doc.files && !Object.keys(doc.files).length
+    if (old && !wide) {
+        main.append(el("p", "notice", "Older version · Read only. ",
+            dropped ? "Its pictures were dropped. " : "", latest))
+    }
     const drafts = el("div")
     const panel = el("div", "panel")
     const stage = el("div", "stage")
-    if (page) showPage()
+    if (wide) showWide()
     else main.append(drafts, kicker, rendered, plain, end, sheet)
     function display() {
         icon(view, source ? "rendered" : "source",
@@ -187,11 +197,11 @@ export async function reader(id) {
     }
     display()
 
-    // The document is an HTML page in a locked frame. Comments open over it.
-    function showPage() {
+    // The document is an HTML page in a locked frame, or a picture set.
+    function showWide() {
         main.className = "reader page"
         const caution = el("span", "caution", "By ", el("b", "", doc.by.name),
-            ". arty never asks for your password here.")
+            page ? ". arty never asks for your password here." : "")
         const warning = el("strong", "", " Do not type anything private into this page.")
         warning.hidden = true
         caution.append(warning)
@@ -214,6 +224,8 @@ export async function reader(id) {
         panel.append(navigation, drafts, end, el("p", "empty", "No open comments."), sheet)
         if (old) caution.append(el("span", "older", "Older version · Read only. ", latest))
         main.append(stage, panel)
+        if (dropped) return showDropped()
+        if (!page) return stage.append(pictureSet(doc))
         // A page can take the focus, and with it what someone types into a comment. While they
         // are in the panel the frame is inert, so no click or key of theirs can lead into it.
         // If it has the focus even so, the page took it, and arty closes the page.
@@ -246,7 +258,6 @@ export async function reader(id) {
             if (!fresh.page_url) return showDropped()
             stage.replaceChildren(pageFrame(fresh.page_url, doc.title))
         }
-        if (!doc.page_url) return showDropped()
         stage.append(el("p", "ask", "Checking what this browser can hold back…"))
         holds().then(held => {
             const show = button("Show anyway", () => run(show, error, async () => {
@@ -468,7 +479,7 @@ export async function reader(id) {
                 }
             }
         }
-        const parent = notes.get(activeLine) || (page ? panel : main)
+        const parent = notes.get(activeLine) || (wide ? panel : main)
         if (sheet.parentNode !== parent) parent.append(sheet)
         const rows = new Map([...end.children].map(row => [row.key, row]))
         for (const removed of [false, true]) {
@@ -854,7 +865,7 @@ export async function reader(id) {
         selected = blocks.get(line)
         selected?.classList.add("selected")
         main.classList.add("reading")
-        if (page) showPanel(true)
+        if (wide) showPanel(true)
         sheet.hidden = false
         const body = el("div", "conversation")
         const dismiss = button("×", close)
