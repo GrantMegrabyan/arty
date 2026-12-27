@@ -61,7 +61,10 @@ class Site:
         assert cookie
         secure = base.replace("http:", "https:")
         self.cookies: Any = [
-            {"name": access.COOKIE, "value": cookie, "url": secure, "secure": True},
+            {
+                **{"name": access.COOKIE, "value": cookie, "url": secure},
+                **{"secure": True, "sameSite": "Lax"},
+            },
             {"name": "note", "value": "in the cookies", "url": base},
         ]
 

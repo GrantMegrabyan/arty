@@ -622,6 +622,8 @@ header > a.icon { width: auto; text-decoration: none; font-size: 12px; flex: non
 }
 
 /* Picture sets */
+/* A swipe between pictures must not also go back in the history. */
+:root:has(.set) { overscroll-behavior-x: none }
 .set { min-height: 0; background: var(--wash) }
 .set .grid {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
