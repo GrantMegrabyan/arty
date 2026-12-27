@@ -90,11 +90,12 @@ applies at once:
   forms. Only arty may frame it. arty's own policy lets its frames go nowhere but `/page/`.
 - **`Connection-Allowlist`** stops what a policy misses: WebRTC, name lookups and early connections. Chrome
   has it since version 152.
-- **arty tries the browser first.** Two hidden frames ask for `/health`. They differ only in that header. arty
-  shows the page unasked only if the one with it is refused and the one without it gets through. In every
-  other case it asks, and the bar then warns.
-- **The address has a key,** an HMAC over the document, the version and an end 12 hours later, with a
-  secret that is new at each start. The frame sends no cookie, so the key stands in for it. It opens that one version.
+- **arty tries the browser first.** Two hidden frames ask for `/health` and let WebRTC look for this
+  computer's own address. They differ only in that header. arty shows the page unasked only if the one with it can
+  do neither and the one without it can do both. A lost connection fails a request too, but does not stop WebRTC.
+  In every other case arty asks, and the bar then warns.
+- **The address has a key,** an HMAC over the document, the version, the hashes of its files and an end
+  12 hours later, with a secret that is new at each start. The frame sends no cookie, so the key stands in for it. It opens that one version.
 - **HTML is served only to a frame,** by `Sec-Fetch-Dest`. Opened directly, the address leads to the document. The
   API returns the source as plain text.
 - **The page cannot take the keyboard.** While the owner is in the comments, the frame is `inert`. If a page takes the

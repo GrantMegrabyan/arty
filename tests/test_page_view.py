@@ -28,7 +28,11 @@ def answer(message: str) -> str:
     return f'<script>parent.postMessage({message}, "*")</script>'
 
 
-BLOCKED, SENT = '{arty: "check", sent: false}', '{arty: "check", sent: true}'
+def said(sent: str, found: str) -> str:
+    return f'{{arty: "check", sent: {sent}, found: {found}}}'
+
+
+BLOCKED, SENT = said("false", "false"), said("true", "true")
 
 
 def answers(page: Page, tested: str, control: str) -> None:  # noqa: F811
@@ -61,11 +65,15 @@ def test_a_browser_that_holds_the_page_shows_it(mockup: Page, server: Server, wi
     [
         (SENT, SENT),
         (BLOCKED, BLOCKED),
-        ('{arty: "check", sent: false, more: 1}', SENT),
-        ('{arty: "check", sent: "false"}', SENT),
-        ('{arty: "other", sent: false}', SENT),
+        (said("false", "true"), SENT),
+        (said("true", "false"), SENT),
+        (BLOCKED, said("true", "false")),
+        (BLOCKED, said("false", "true")),
+        (BLOCKED.replace("}", ", more: 1}"), SENT),
+        (said('"false"', "false"), SENT),
+        (BLOCKED.replace("check", "other"), SENT),
         ("null", SENT),
-        (BLOCKED, '{arty: "check", sent: 1}'),
+        (BLOCKED, said("1", "true")),
     ],
 )
 def test_an_unclear_answer_asks_first(mockup: Page, tested: str, control: str) -> None:
@@ -81,6 +89,30 @@ def test_an_unclear_answer_asks_first(mockup: Page, tested: str, control: str) -
     expect(mockup.frame_locator(".stage iframe").locator("h1")).to_have_text("Settings")
     expect(mockup.get_by_text(CAUTION)).to_be_visible()
     assert len(asked) == 1
+
+
+def test_a_lost_request_is_no_proof(mockup: Page) -> None:
+    """In a browser that does not know the header."""
+    lost: list[str] = []
+
+    def unknown(route: Route) -> None:
+        response = route.fetch(headers={**route.request.headers, "sec-fetch-dest": "iframe"})
+        assert response.status == 200
+        headers = {k: v for k, v in response.headers.items() if k != "connection-allowlist"}
+        route.fulfill(response=response, headers=headers)
+
+    def lose(route: Route) -> None:
+        if "/index.html" in (route.request.frame.url or ""):
+            lost.append(route.request.url)
+            route.abort("connectionreset")
+        else:
+            route.continue_()
+
+    mockup.route("**/page/check/index.html", unknown)
+    mockup.route("**/health", lose)
+    mockup.goto("/d/mockup")
+    expect(mockup.get_by_role("button", name="Show anyway")).to_be_visible()
+    assert len(lost) == 1
 
 
 def test_only_the_test_frame_is_heard(mockup: Page) -> None:

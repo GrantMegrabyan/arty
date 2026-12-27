@@ -250,7 +250,9 @@ def read_doc(call: Call) -> Answer:
     if html != "0":
         render_comments(doc["threads"])
     if doc["kind"] == "page" and call.caller.kind == "person":
-        key = call.keys.make(doc["id"], doc["version"])
+        key = call.keys.make(
+            doc["id"], doc["version"], docs.find_files(call.db, doc["id"], doc["version"])
+        )
         doc["page_url"] = f"{call.base_url}/page/{key}/{pages.INDEX}"
     return Answer(HTTPStatus.OK, call.with_url(doc))
 
@@ -429,19 +431,21 @@ def respond(
 def page(environ: "WSGIEnvironment", database: Path, base_url: str, keys: pages.Keys) -> Answer:
     key, _, name = environ["PATH_INFO"].removeprefix("/page/").partition("/")
     opened = environ.get("HTTP_SEC_FETCH_DEST")
-    if opened == "document" and (named := pages.named_in(key)):
-        doc_id, version = named
+    if opened == "document" and (linked := pages.named_in(key)):
+        doc_id, version = linked
         address = f"{base_url}/d/{doc_id}?version={version}"
         return Answer(HTTPStatus.SEE_OTHER, b"", {"Location": address})
     if opened != "iframe":
         raise Refused(HTTPStatus.FORBIDDEN, "forbidden", "A page is shown only inside arty.")
     if key == "check" and name in pages.CHECKS:
         return Answer(HTTPStatus.OK, *pages.check(name, base_url))
-    found = keys.opens(key)
-    if found is None:
+    named = pages.named_in(key)
+    if named is None:
         raise access.not_found("page")
     with closing(db.connect(database)) as connection:
-        data = docs.read_file(connection, *found, name)
+        if not keys.opens(key, docs.find_files(connection, *named)):
+            raise access.not_found("page")
+        data = docs.read_file(connection, *named, name)
     if data is None:
         raise access.not_found("page")
     html = pages.with_storage(data.decode())

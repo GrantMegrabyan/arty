@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import time
@@ -13,6 +14,18 @@ KEY_LIFE = 12 * 60 * 60
 KEY = re.compile("([a-z0-9-]{1,80})[.]([0-9]{1,18})[.]([0-9]{1,18})[.]([0-9a-f]{64})")
 SITE = Path(__file__).with_name("site")
 STORAGE = (SITE / "storage.js").read_text()
+CHECK = """<!doctype html><script>
+const wait = new Promise(done => setTimeout(done, 1000, false))
+const sent = fetch("HEALTH", {mode: "no-cors", cache: "no-store"}).then(() => true, () => false)
+const found = new Promise((done, failed) => {
+    const c = new RTCPeerConnection
+    c.onicecandidate = e => { if (e.candidate?.candidate) done(true) }
+    c.createDataChannel("")
+    c.createOffer().then(offer => c.setLocalDescription(offer)).catch(failed)
+}).catch(() => false)
+Promise.all([sent, Promise.race([found, wait])]).then(([sent, found]) =>
+    parent.postMessage({arty: "check", sent, found}, "*"))
+</script>"""
 CHECKS = {"index.html": {"Connection-Allowlist": "()"}, "control.html": {}}
 
 
@@ -20,21 +33,19 @@ class Keys:
     def __init__(self) -> None:
         self.secret = secrets.token_bytes(32)
 
-    def make(self, doc_id: str, version: int) -> str:
+    def make(self, doc_id: str, version: int, files: dict[str, str]) -> str:
         named = f"{doc_id}.{version}.{int(time.time()) + KEY_LIFE}"
-        return f"{named}.{self.sign(named)}"
+        return f"{named}.{self.sign(named, files)}"
 
-    def opens(self, key: str) -> tuple[str, int] | None:
-        found = KEY.fullmatch(key)
-        if not found:
-            return None
+    def opens(self, key: str, files: dict[str, str]) -> bool:
         named, _, signature = key.rpartition(".")
-        if not hmac.compare_digest(signature, self.sign(named)):
-            return None
-        return (found[1], int(found[2])) if time.time() < int(found[3]) else None
+        end = int(named.rpartition(".")[2])
+        return hmac.compare_digest(signature, self.sign(named, files)) and time.time() < end
 
-    def sign(self, named: str) -> str:
-        return hmac.new(self.secret, named.encode(), hashlib.sha256).hexdigest()
+    def sign(self, named: str, files: dict[str, str]) -> str:
+        # An id can be used again after a deletion, so the key also names what the files hold.
+        signed = json.dumps([named, files]).encode()
+        return hmac.new(self.secret, signed, hashlib.sha256).hexdigest()
 
 
 def named_in(key: str) -> tuple[str, int] | None:
@@ -62,12 +73,7 @@ def headers(base_url: str, key: str) -> dict[str, str]:
 
 def check(name: str, base_url: str) -> tuple[bytes, dict[str, str]]:
     health = f"{base_url}/health"
-    html = (
-        f'<!doctype html><script>fetch("{health}", {{mode: "no-cors", cache: "no-store"}})'
-        ".then(() => true, () => false)"
-        '.then(sent => parent.postMessage({arty: "check", sent}, "*"))</script>'
-    )
-    return html.encode(), {
+    return CHECK.replace("HEALTH", health).encode(), {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": (
             f"default-src 'none'; script-src 'unsafe-inline'; connect-src {health}; "

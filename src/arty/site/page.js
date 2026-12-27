@@ -1,7 +1,10 @@
-// A page is loaded unasked only when the browser refuses a test frame a request
-// under Connection-Allowlist, and lets the same frame make it without.
+// A page is loaded unasked only when Connection-Allowlist stops both a request and
+// WebRTC in a test frame, and the same frame without it can do both. A request alone
+// may fail by chance. WebRTC finds its own address without a server.
 export async function holds() {
-    return await ask("index") === false && await ask("control") === true
+    const [tested, control] = await Promise.all([ask("index"), ask("control")])
+    return tested?.sent === false && tested.found === false &&
+        control?.sent === true && control.found === true
 }
 
 function ask(name) {
@@ -20,8 +23,9 @@ function ask(name) {
         function hear({source, origin, data}) {
             if (source !== test.contentWindow || origin !== "null") return
             const valid = data && typeof data === "object" && data.arty === "check" &&
-                typeof data.sent === "boolean" && Object.keys(data).length === 2
-            done(valid ? data.sent : undefined)
+                typeof data.sent === "boolean" && typeof data.found === "boolean" &&
+                Object.keys(data).length === 3
+            done(valid ? data : undefined)
         }
         document.body.append(test)
         window.addEventListener("message", hear)

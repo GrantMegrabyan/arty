@@ -214,6 +214,16 @@ def test_a_key_opens_one_version_of_one_document(client: Client, agent: Api, own
     assert get(Client(client.path), url)[0] == 404
 
 
+def test_a_key_ends_with_its_document(client: Client, agent: Api, owner: Api) -> None:
+    publish(agent)
+    url = page_url(owner)
+    assert owner("DELETE", "/docs/mockup")[0] == 204
+    assert get(client, url)[0] == 404
+    publish(agent, html="Another page under the same id")
+    assert get(client, url)[0] == 404
+    assert get(client, page_url(owner))[0] == 200
+
+
 def test_only_the_signature_stops_a_changed_key(
     client: Client, agent: Api, owner: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:

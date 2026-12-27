@@ -5,8 +5,9 @@ spot. Agents should be able to show mockups and screenshots. [No script from a M
 runs](design.md#documents-are-untrusted). A page is a new
 kind of document whose scripts run in a locked frame.
 
-Building step 1 changed two things. The test of the browser has a second frame without the empty allowlist, which
-must get through, so that a request refused for another reason does not count as proof. And a page
+Building step 1 changed three things. The test of the browser has a second frame without the empty allowlist, and
+both also try WebRTC, so that a request that fails for another reason does not count as proof. The key also covers the
+hashes of the files, because an id can be used again after a deletion. And a page
 could take the keyboard while the owner wrote a comment. [design.md](design.md#an-html-page) says what arty
 does about it.
 
