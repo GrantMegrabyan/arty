@@ -146,7 +146,8 @@ file and the address after `#` that you were at. The page itself says where that
 Clear the box beside it to comment on the whole page.
 
 The scripts of a mockup run in a locked frame and cannot reach your documents or your sign-in. While you
-write a comment, the page gets no clicks or keys. One click on it ends that, and the next one reaches the page. Chrome 152 and newer also keep the page from sending
+write a comment, the page gets no clicks or keys. One click on it ends that, and the next one reaches the page. If
+you click twice very fast, you may have to click once more. Chrome 152 and newer also keep the page from sending
 anything to another server. In other browsers arty asks first, and you decide with **Show anyway**. Do not
 type anything private into a page there. arty never asks for your password inside a page.
 
