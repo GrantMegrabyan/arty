@@ -58,10 +58,13 @@ def publish(
         name: files.digest(file) if isinstance(file, bytes) else file
         for name, file in (sent or {}).items()
     }
-    known = {}
+    known, texts = {}, threads.Texts()
     before = find_latest(db, doc_id)
     if before and before[0] == base:
         known = {text: blocks(text) for text in (before[2], markdown)}
+        if threads.has_selections(db, doc_id):
+            texts.read(before[2], find_files(db, doc_id, base))
+            texts.read(markdown, hashes)
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = find_latest(db, doc_id)
@@ -109,6 +112,8 @@ def publish(
             old, new = (known.get(text) or blocks(text) for text in (row[2], markdown))
             edits = find_edits(old, new, threads.lines(db, doc_id))
             moved = threads.carry_all(db, doc_id, old, new, edits)
+            latest_text = threads.Version(latest + 1, markdown, tuple(hashes))
+            threads.follow_selections(db, doc_id, latest_text, edits, texts)
         db.execute(
             "INSERT INTO versions"
             " (doc_id, n, title, markdown, person_id, agent_id, created_at, edits, kind)"

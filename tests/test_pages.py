@@ -6,7 +6,7 @@ from wsgiref.simple_server import make_server
 
 import pytest
 from conftest import PASSWORD, Api, Client
-from pages import RIVER, TITLE, Server, comment
+from pages import RIVER, TITLE, Server, comment, comment_on_passage
 from playwright.sync_api import Browser, Error, Page, Route, expect, sync_playwright
 
 from arty.app import create_app
@@ -99,7 +99,7 @@ def test_sign_in_search(visitor: Page, server: Server, owner: Api) -> None:
 def test_read(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     page.goto("/d/river")
-    comment(page.locator('[data-line="5"]'))
+    comment_on_passage(page.locator('[data-line="5"]'))
     expect(page.locator("textarea")).to_be_visible()
     assert page.evaluate("""() => {
         const text=document.querySelector('.selected').getBoundingClientRect()
@@ -428,7 +428,6 @@ def test_clear_earlier_draft(page: Page, server: Server) -> None:
     resume.tap()
     page.locator("textarea").fill("")
     page.keyboard.press("Escape")
-    resume.tap()
     expect(resume).to_have_count(0)
     expect(page.locator("aside")).to_be_hidden()
 
@@ -589,7 +588,8 @@ def test_send_in_place(page: Page, server: Server, width: int) -> None:
     field.press("Control+Enter")
     expect(page.locator("aside section")).to_contain_text("One question")
     assert [data for m, _, data in server.calls if m == "POST"] == [first.request.post_data_json]
-    expect(page.locator('[data-at="40"]')).to_have_text("2")
+    # In the margin, the comment on the words has a note of its own beside that on the passage.
+    expect(page.locator('[data-at="40"]')).to_have_text(["2"] if width == 390 else ["1", "1"])
     expect(field).to_be_focused()
     field.fill("A reply")
     field.press("Meta+Enter")
@@ -1065,7 +1065,7 @@ def test_list_item_in_margin(page: Page, server: Server) -> None:
 def test_phone_composer(page: Page, width: int, height: int) -> None:
     page.set_viewport_size(dict(width=width, height=height))
     page.goto("/d/river")
-    comment(page.locator('[data-line="44"]'))
+    comment_on_passage(page.locator('[data-line="44"]'))
     field = page.get_by_role("textbox", name="Write a comment…")
     expect(field).to_have_css("font-size", "16px")
     expect(page.locator(".submit span")).to_be_hidden()

@@ -92,7 +92,7 @@ def test_the_next_released_database(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     ).stdout
     assert f"PRAGMA user_version={len(db.MIGRATIONS)};" in made
     listed = open_released(made, tmp_path, monkeypatch)
-    assert {"settings-page", "before-after", "report"} <= set(listed)
+    assert {"settings-page", "before-after", "report", "birds"} <= set(listed)
     assert "'#settings'" in made and "0.25,0.5" in made
 
 
@@ -131,6 +131,8 @@ def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     ):
         assert counted == (stored if doc_id in ("settings-page", "before-after") else 0)
     spots = client.rows("SELECT 1 FROM threads WHERE file IS NOT NULL") != []
+    selected = listed.pop("birds", None)
+    assert selected in (None, (2, 2))
     if listed:
         assert listed.pop("settings-page") == (2, 1 + spots)
         read_page(client, owner)
@@ -139,6 +141,8 @@ def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         read_pictures(owner)
     if spots:
         read_spots(owner)
+    if selected:
+        read_selections(owner)
     threads = owner("GET", "/docs/cache-design")[1]["threads"]
     assert [
         (thread["now"]["state"], thread["resolved"], [c["body"] for c in thread["comments"]])
@@ -178,11 +182,20 @@ def read_spots(owner: Api) -> None:
         for thread in owner("GET", f"/docs/{doc_id}")[1]["threads"]
     ]
     assert found == [
-        (1, None, None, None, None, None, None, "document"),
-        (1, None, None, "index.html", "#settings", None, None, "changed"),
-        (1, None, None, "before.gif", None, 0.25, 0.5, "same"),
-        (1, None, None, "after.svg", None, None, None, "same"),
+        (1, None, None, None, None, None, None, None, "document"),
+        (1, None, None, "index.html", "#settings", None, None, None, "changed"),
+        (1, None, None, "before.gif", None, 0.25, 0.5, None, "same"),
+        (1, None, None, "after.svg", None, None, None, None, "same"),
     ]
+
+
+def read_selections(owner: Api) -> None:
+    kept, changed = owner("GET", "/docs/birds")[1]["threads"]
+    assert kept["written_on"]["selection"]["quote"] == "before sunrise"
+    start, end = {"line": 3, "offset": 16}, {"line": 3, "offset": 30}
+    assert kept["now"]["selection"] == {"state": "same", "start": start, "end": end}
+    assert changed["written_on"]["selection"]["quote"] == "ten minutes"
+    assert changed["now"]["selection"] == {"state": "changed", "start": None, "end": None}
 
 
 def read_pictures(owner: Api) -> None:

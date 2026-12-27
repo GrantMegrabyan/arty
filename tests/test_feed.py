@@ -87,6 +87,7 @@ def test_the_thread_is_as_it_stands_now(agent: Api, owner: Api) -> None:
         "state": "changed",
         "line": 1,
         "text": "Entries expire after a day.",
+        "selection": None,
     }
 
 

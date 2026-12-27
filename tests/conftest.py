@@ -13,7 +13,7 @@ from arty.app import create_app
 BASE_URL = "https://docs.example.com"
 PASSWORD = "an example password"
 PERSON = {"kind": "person", "name": "Sam"}
-NO_SPOT = {"file": None, "place": None, "x": None, "y": None}
+NO_SPOT = {"file": None, "place": None, "x": None, "y": None, "selection": None}
 AGENT = {"kind": "agent", "name": "builder"}
 
 
@@ -79,7 +79,7 @@ class Client:
             self.rows(f"SELECT * FROM {table}")
             for table in (
                 *("people", "sessions", "agents", "tokens"),
-                *("docs", "versions", "threads", "comments", "events"),
+                *("docs", "versions", "threads", "selections", "comments", "events"),
                 *("files", "version_files", "uploads"),
             )
         ]

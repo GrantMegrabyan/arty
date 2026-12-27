@@ -49,7 +49,7 @@ def test_a_comment_on_a_spot(agent: Api, owner: Api, doc: str, spot: dict[str, A
         assert status == 201
         given = {name: spot.get(name) for name in NO_SPOT}
         assert thread["written_on"] == {"version": 1, "line": None, "quote": None} | given
-        assert thread["now"] == {"state": "same", "line": None, "text": None}
+        assert thread["now"] == {"state": "same", "line": None, "text": None, "selection": None}
         assert reader("GET", f"/threads/{thread['id']}")[1] == thread
         assert thread in reader("GET", f"/docs/{doc}")[1]["threads"]
         event = reader("GET", "/events")[1]["events"][-1]

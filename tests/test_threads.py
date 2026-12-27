@@ -40,7 +40,7 @@ def made(answer: tuple[int, Any]) -> str:
 def now(api: Api, thread: str) -> tuple[Any, ...]:
     status, body = api("GET", f"/threads/{thread}")
     assert status == 200
-    return tuple(body["now"].values())
+    return tuple(body["now"].values())[:3]
 
 
 def update(api: Api, markdown: str) -> dict[str, list[str]]:
@@ -72,7 +72,7 @@ def test_a_thread(agent: Api, owner: Api, times: list[str]) -> None:
             "doc": "a",
             "resolved": False,
             "written_on": {"version": 1, "line": 3, "quote": HOUR} | NO_SPOT,
-            "now": {"state": "same", "line": 3, "text": HOUR},
+            "now": {"state": "same", "line": 3, "text": HOUR, "selection": None},
             "comments": [
                 {
                     "id": comment["id"],
@@ -107,7 +107,7 @@ def times_from(comment: dict[str, str]) -> str:
 def test_any_line_of_a_block(owner: Api, line: int, first: int, quote: str) -> None:
     thread = start(owner, line)[1]
     assert thread["written_on"] == {"version": 1, "line": first, "quote": quote} | NO_SPOT
-    assert thread["now"] == {"state": "same", "line": first, "text": quote}
+    assert thread["now"] == {"state": "same", "line": first, "text": quote, "selection": None}
 
 
 @pytest.mark.parametrize("line", [2, 0, 12, 10**30])
@@ -357,8 +357,13 @@ def test_a_comment_on_an_older_version(agent: Api, owner: Api) -> None:
     update(agent, f"New\n\nMore\n\n{DAY}")
     thread = start(owner)[1]
     assert thread["written_on"] == {"version": 1, "line": 3, "quote": HOUR} | NO_SPOT
-    assert thread["now"] == {"state": "changed", "line": 5, "text": DAY}
-    assert start(owner, 5)[1]["now"] == {"state": "removed", "line": None, "text": "one"}
+    assert thread["now"] == {"state": "changed", "line": 5, "text": DAY, "selection": None}
+    assert start(owner, 5)[1]["now"] == {
+        "state": "removed",
+        "line": None,
+        "text": "one",
+        "selection": None,
+    }
     assert start(owner, 3, version=2)[1]["now"]["state"] == "same"
 
 
@@ -368,7 +373,7 @@ def test_a_comment_on_a_much_older_version(agent: Api, owner: Api) -> None:
     agent.publish("b", "one eight nine six seven", 2)
     for version in range(3, 30):
         agent.publish("b", "one eight nine six seven", version, f"Title {version}")
-    place = {"state": "changed", "line": 1, "text": "one eight nine six seven"}
+    place = {"state": "changed", "line": 1, "text": "one eight nine six seven", "selection": None}
     assert start(owner, 1, doc="b")[1]["now"] == place
 
 
@@ -381,7 +386,7 @@ def test_without_time_to_follow_a_text_its_place_is_not_guessed(
     agent.publish("b", "one two three four five more", 2)
     assert now(agent, second)[:2] == ("changed", 1)
     monkeypatch.setattr(threads, "SECONDS_TO_FOLLOW", -1.0)
-    place = {"state": "removed", "line": None, "text": "one two three four five"}
+    place = {"state": "removed", "line": None, "text": "one two three four five", "selection": None}
     assert start(owner, 1, doc="b")[1]["now"] == place
 
 
@@ -391,7 +396,12 @@ def test_an_early_and_a_late_comment_on_a_text_agree(agent: Api, owner: Api) -> 
         agent.publish("b", text, version)
         second = start(owner, 3, doc="b")[1]["now"]
         first = start(owner, 1, doc="b")[1]["now"]
-        assert first == {"state": "removed", "line": None, "text": "one two three four five"}
+        assert first == {
+            "state": "removed",
+            "line": None,
+            "text": "one two three four five",
+            "selection": None,
+        }
         assert second["state"] == ("changed" if version == 1 else "removed")
     listed = agent("GET", "/docs/b")[1]["threads"]
     assert len({json.dumps(thread["now"]) for thread in listed}) == 2
@@ -406,7 +416,7 @@ def test_a_late_comment_when_a_version_is_empty(agent: Api, owner: Api, texts: l
         for doc in ("b", "c"):
             agent.publish(doc, text, version)
         late = start(owner, 1, doc="c")[1]["now"]
-        assert tuple(late.values()) == now(agent, early)
+        assert tuple(late.values())[:3] == now(agent, early)
         assert late["state"] != "same" or "Hello" in text
 
 
@@ -416,7 +426,12 @@ def test_late_comments_on_copies_that_returned(agent: Api, owner: Api) -> None:
     agent.publish("b", "other", 1)
     agent.publish("b", "abc\n\nabc", 2)
     assert now(agent, early) == ("same", 1, "abc")
-    assert start(owner, 3, doc="b")[1]["now"] == {"state": "same", "line": 3, "text": "abc"}
+    assert start(owner, 3, doc="b")[1]["now"] == {
+        "state": "same",
+        "line": 3,
+        "text": "abc",
+        "selection": None,
+    }
 
 
 def test_a_late_comment_does_not_take_an_edited_text(agent: Api, owner: Api) -> None:
@@ -434,7 +449,7 @@ def test_a_late_comment_follows_what_was_found_at_the_time(
 ) -> None:
     update(agent, DAY)
     monkeypatch.setattr(carry, limit, -1)
-    assert start(owner)[1]["now"] == {"state": "changed", "line": 1, "text": DAY}
+    assert start(owner)[1]["now"] == {"state": "changed", "line": 1, "text": DAY, "selection": None}
     monkeypatch.undo()
     update(agent, f"New\n\n{DAY}")
     client.rows("UPDATE versions SET edits = NULL")
@@ -484,7 +499,7 @@ def test_a_new_version_while_a_comment_is_placed(
         return place
 
     monkeypatch.setattr(threads, "follow", overtaken)
-    assert start(owner)[1]["now"] == {"state": "changed", "line": 5, "text": DAY}
+    assert start(owner)[1]["now"] == {"state": "changed", "line": 5, "text": DAY, "selection": None}
     assert client.rows("SELECT count(*) FROM threads") == [(1,)]
 
 
@@ -703,7 +718,7 @@ def test_no_comment_vanishes_after_any_edits(
             written, bodies = expected[thread["id"]]
             assert thread["written_on"] == written
             assert [comment["body"] for comment in thread["comments"]] == bodies
-            state, line, text = thread["now"].values()
+            state, line, text, _ = thread["now"].values()
             before = places[thread["id"]]
             if state in ("same", "changed"):
                 assert current[line] == text

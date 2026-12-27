@@ -733,3 +733,9 @@ article .markdown img[src^="/picture/"] {
     display: block; max-width: 100%; height: auto; margin-block: .7em;
     border: 1px solid var(--line);
 }
+/* The exact words of a comment */
+::highlight(comment) { background-color: var(--warm) }
+::highlight(comment-overlap) { background-color: var(--hint) }
+::highlight(comment-active) { background-color: var(--accent); color: var(--paper) }
+.linked { border-color: var(--accent) }
+.beside { box-shadow: -4px 0 var(--line) }

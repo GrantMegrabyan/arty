@@ -135,22 +135,25 @@ def test_select_both_ways(notes: Page, server: Server) -> None:  # noqa: F811
         expect(offer(notes)).to_be_hidden()
     drag(notes, start, end)
     offer(notes).click()
-    expect(notes.locator("aside strong")).to_contain_text("Comment on passage")
-    expect(notes.locator("aside blockquote")).to_have_text(paragraph.inner_text())
+    expect(notes.locator("aside strong")).to_contain_text("Comment on selection")
+    expect(notes.locator("aside blockquote")).to_have_text(text)
     expect(offer(notes)).to_be_hidden()
     notes.locator("textarea").fill("Which wall?")
     notes.locator(".primary").click()
     expect(notes.locator("aside section")).to_contain_text("Which wall?")
     (data,) = [data for method, _, data in server.calls if method == "POST"]
-    assert set(data) == {"body", "request_id", "version", "line"}
+    assert set(data) == {"body", "request_id", "version", "line", "selection"}
+    assert " ".join(data["selection"]["quote"].split()) == text
     assert data["line"] == 3 and data["version"] == 1
 
 
-def test_first_of_several_passages(notes: Page) -> None:
+def test_several_passages(notes: Page) -> None:
     first, last = notes.locator("article p").first, notes.locator("article p").nth(1)
     drag(notes, point(last, "first"), point(first, "valley"))
     offer(notes).click()
-    expect(notes.locator("aside blockquote")).to_have_text(first.inner_text())
+    expect(notes.locator("aside blockquote")).to_have_text(
+        "valley and both farms.\nRead the field notes"
+    )
 
 
 def test_window_edges(notes: Page, server: Server) -> None:  # noqa: F811
@@ -214,7 +217,7 @@ def test_keyboard(notes: Page) -> None:
     notes.keyboard.press("Shift+ArrowRight")
     notes.keyboard.press("Tab")
     notes.keyboard.press("Enter")
-    expect(notes.locator("aside blockquote")).to_have_text(paragraph.inner_text())
+    expect(notes.locator("aside blockquote")).to_have_text("path")
     expect(button).to_be_hidden()
     notes.keyboard.press("Escape")
     expect(notes.locator("aside")).to_be_hidden()
@@ -258,7 +261,7 @@ def test_late_selection_event(notes: Page) -> None:
     notes.locator("article p").nth(1).select_text()
     expect(button).to_be_visible()
     notes.evaluate(early, ["click", True])
-    expect(notes.locator("aside blockquote")).to_have_text(paragraph.inner_text())
+    expect(notes.locator("aside blockquote")).to_contain_text("both farms.")
 
 
 @WIDTHS
@@ -295,7 +298,7 @@ def test_copy_code(notes: Page, server: Server, width: int) -> None:  # noqa: F8
     notes.keyboard.press("Control+c")
     assert notes.evaluate("navigator.clipboard.readText()") == "def sample"
     offer(notes).click()
-    assert notes.locator("aside blockquote").text_content() == CODE
+    assert notes.locator("aside blockquote").text_content() == "def sample"
     notes.locator("textarea").fill("Use this:\n\n```\none\ntwo\n```")
     notes.locator(".primary").click()
     notes.locator("aside section").get_by_role("button", name="Copy code").click()
@@ -335,7 +338,7 @@ def test_commented_passage(notes: Page, server: Server, width: int) -> None:  # 
     expect(aside.locator("section")).to_contain_text("On line 3")
     notes.keyboard.press("Escape")
     comment(paragraph)
-    expect(aside.locator("strong")).to_contain_text("Comment on passage")
+    expect(aside.locator("strong")).to_contain_text("Comment on selection")
     notes.keyboard.press("Escape")
     notes.get_by_text("field notes").click()
     expect(notes.locator("h1")).to_have_text("Settings")
@@ -346,7 +349,8 @@ def test_table_and_picture(notes: Page, server: Server) -> None:  # noqa: F811
     row = notes.locator("tbody tr")
     drag(notes, point(cell, "West"), point(cell, "West", after=True))
     offer(notes).click()
-    expect(row).to_have_class("selected annotated")
+    expect(notes.locator("aside blockquote")).to_have_text("West")
+    expect(row).not_to_have_class("selected")
     notes.keyboard.press("Escape")
     picture = notes.get_by_role("button", name="Comment on picture")
     expect(picture).to_have_count(1)
@@ -397,7 +401,7 @@ def test_touch(notes: Page) -> None:
         e.dispatchEvent(new PointerEvent("pointerup", {bubbles:true, pointerType:"touch"}))
         e.click()
     }""")
-    expect(notes.locator("aside strong")).to_contain_text("Comment on passage")
+    expect(notes.locator("aside strong")).to_contain_text("Comment on selection")
     expect(offer(notes)).to_be_hidden()
 
 

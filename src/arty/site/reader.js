@@ -1,5 +1,6 @@
 import {copyText, icon, tools} from "./tools.js"
 import {hearPlace, holds, pageFrame} from "./page.js"
+import {boxOf, characters, findWords, paint, pointOf, sameWords, smallestAt, topOf} from "./highlight.js"
 import {pictureFolder, pictureSet} from "./pictures.js"
 import {main, params, el, link, button, author, date, api, alertBox, run, watch, reconcile} from "./app.js"
 
@@ -74,6 +75,9 @@ function addCopyButtons(content) {
     }
     return content
 }
+
+// As many as the server takes.
+const MOST_CHARACTERS = 10_000
 
 export async function reader(id) {
     const path = "docs/" + id
@@ -337,19 +341,28 @@ export async function reader(id) {
     const key = "draft:" + id + ":"
     // If a publication moved the passage, keep the draft on its original
     // version. Only the server can carry it forward to the right block.
-    if (!old) {
+    // Nobody selects the same words twice by chance, so such a draft gets a button too.
+    function offerDrafts() {
+        if (old) return
+        drafts.replaceChildren()
         for (const name of Object.keys(sessionStorage)) {
             if (!name.startsWith(key)) continue
             const draft = JSON.parse(sessionStorage.getItem(name))
-            if (draft.version && draft.version !== doc.version) {
-                const resume = button("Resume draft from v" + draft.version, () => {
-                    if (sessionStorage.getItem(name)) open(null, null, name)
-                    else resume.remove()
-                })
-                drafts.append(resume)
-            }
+            const here = draft.version === doc.version
+            if (!draft.version || (here && !draft.selection)) continue
+            drafts.append(button(here ? "Resume draft on “" + short(draft.selection.quote) + "”" :
+                "Resume draft from v" + draft.version, () => {
+                if (!sessionStorage.getItem(name)) return offerDrafts()
+                if (here) open(draft.selection.start.line, null, name, false, null, draft.selection)
+                else open(null, null, name)
+            }))
         }
     }
+    function short(quote) {
+        const text = quote.replace(/\s+/g, " ")
+        return text.length > 40 ? text.slice(0, 39) + "…" : text
+    }
+    offerDrafts()
     function clearDrafts() {
         for (const k of Object.keys(sessionStorage)) {
             if (k.startsWith(key)) sessionStorage.removeItem(k)
@@ -364,9 +377,49 @@ export async function reader(id) {
     // The spot or place of the comment that is being written.
     let pending = null
     let current, selected, returnTo, visible, busy = false
+    // The exact words that a new comment is on, and the thread whose note has the focus.
+    let picked = null, pointed = null
     let updateSheet, generation = 0
+    // Where the words of a comment are in the version shown here, if it is on exact words
+    // and they are still there.
+    const found = new WeakMap()
+    function wordsOf(t) {
+        const place = old ? t.written_on.selection : t.now.selection
+        if (!place?.start) return null
+        if (found.get(t)?.place !== place) {
+            const words = findWords(blocks, place)
+            found.set(t, {place, words: words && sameWords(words.quote, t.written_on.selection.quote) ? words : null})
+        }
+        return found.get(t).words
+    }
     function lineOf(t) {
-        return old ? t.written_on.line : t.now.line
+        return wordsOf(t)?.parts[0].line ?? (old ? t.written_on.line : t.now.line)
+    }
+    function quoteOf(t) {
+        return t.written_on.selection?.quote ?? t.written_on.quote
+    }
+    function hasChanged(t) {
+        if (old || t.written_on.file) return false
+        return t.written_on.selection && t.now.state !== "earlier" ? !wordsOf(t) && t.now.line !== null :
+            t.now.state === "changed"
+    }
+    function asWritten(t) {
+        const {line, selection} = t.written_on
+        return {line, state: "same", selection: selection &&
+            {state: "same", start: selection.start, end: selection.end}}
+    }
+    function elsewhere(t) {
+        return {line: null, state: "earlier", selection: t.written_on.selection &&
+            {state: "changed", start: null, end: null}}
+    }
+    function drawHighlights() {
+        const active = pointed || (sheet.hidden ? null : current)
+        const normal = visible.filter(t => !t.resolved && t !== active).map(wordsOf).filter(Boolean)
+        const strong = [visible.includes(active) && wordsOf(active), !sheet.hidden && picked].filter(Boolean)
+        paint(normal, strong)
+        for (const note of main.querySelectorAll(".note")) {
+            note.classList.toggle("linked", !!active && note.firstChild.dataset.thread === active.id)
+        }
     }
     function step(direction) {
         const i = visible.indexOf(current)
@@ -444,9 +497,11 @@ export async function reader(id) {
             note.classList.add("resolved")
             return note
         }
-        if (!old && t.now.state === "changed") {
+        if (hasChanged(t)) {
             note.append(el("div", "change", "Text changed since ", original(t), ". It read:",
-                el("div", "snippet", t.written_on.quote)))
+                el("div", "snippet", quoteOf(t))))
+        } else if (t.written_on.selection) {
+            note.append(el("div", "quote snippet", quoteOf(t)))
         }
         // Bound the preview even for a conversation with hundreds of replies.
         for (const c of n > 3 ? [t.comments[0], ...t.comments.slice(-2)] : t.comments) {
@@ -475,7 +530,8 @@ export async function reader(id) {
 
     function markers() {
         visible = doc.threads.filter(t => !t.resolved || resolved())
-            .sort((a,b) => (lineOf(a) ?? Infinity) - (lineOf(b) ?? Infinity))
+            .sort((a,b) => (lineOf(a) ?? Infinity) - (lineOf(b) ?? Infinity) ||
+                (wordsOf(a)?.parts[0].from ?? -1) - (wordsOf(b)?.parts[0].from ?? -1))
         prev.disabled = next.disabled = !visible.length
         const label = doc.threads.filter(t => !t.resolved).length + " open"
         if (count.textContent !== label) count.textContent = label
@@ -484,34 +540,46 @@ export async function reader(id) {
         totals.replaceChildren("· " + label)
         if (waiting.length) totals.append(el("b", "", ", " + waiting.length + " await you"))
         const footer = []
-        const groups = new Map()
+        // In the margin each selection has a note of its own beside it. Elsewhere, and for
+        // comments on a whole passage, the notes of a passage are together.
+        const groups = new Map(), annotated = new Set()
+        const keyOf = t => margin.matches && wordsOf(t) ? t.id : lineOf(t)
         for (const t of visible) {
-            const line = lineOf(t)
-            if (!groups.has(line)) groups.set(line, [])
-            groups.get(line).push(t)
+            const name = keyOf(t)
+            if (!groups.has(name)) groups.set(name, {line: lineOf(t), words: wordsOf(t), threads: []})
+            groups.get(name).threads.push(t)
+            if (!wordsOf(t)) annotated.add(lineOf(t))
         }
-        const activeLine = selected && !sheet.hidden ? Number(selected.dataset.line) : null
-        if (activeLine !== null && !groups.has(activeLine)) groups.set(activeLine, [])
-        for (const [line, group] of notes) {
-            if (groups.has(line) && group.wide === margin.matches) continue
+        let activeKey = null
+        if (selected && !sheet.hidden) {
+            const line = Number(selected.dataset.line)
+            const words = current ? wordsOf(current) : picked
+            activeKey = !margin.matches || !words ? line : current ? current.id : "new"
+            if (!groups.has(activeKey)) groups.set(activeKey, {line, words, threads: []})
+            if (activeKey === "new") groups.get(activeKey).words = words
+            if (!words) annotated.add(line)
+        }
+        for (const [name, group] of notes) {
+            if (groups.has(name) && group.wide === margin.matches && group.line === groups.get(name).line) continue
             observer.unobserve(group)
             const container = group.closest(".note-row") || group
             container.remove()
-            blocks.get(line).classList.remove("annotated")
-            notes.delete(line)
+            notes.delete(name)
         }
-        for (const [line, threads] of groups) {
+        for (const [line, block] of blocks) block.classList.toggle("annotated", annotated.has(line))
+        for (const [name, {line, words, threads}] of groups) {
             const block = blocks.get(line)
             if (!block) continue
-            let group = notes.get(line)
+            let group = notes.get(name)
             if (!group) {
                 group = el("div", "notes", el("div", "previews"))
                 group.wide = margin.matches
-                notes.set(line, group)
-                block.classList.add("annotated")
+                group.line = line
+                notes.set(name, group)
                 placeNotes(group, block)
                 observer.observe(group)
             }
+            group.words = margin.matches ? words : null
             const previews = group.firstChild
             if (!threads.length) {
                 previews.replaceChildren()
@@ -538,7 +606,7 @@ export async function reader(id) {
                 }
             }
         }
-        const parent = notes.get(activeLine) || (wide ? panel : main)
+        const parent = notes.get(activeKey) || (wide ? panel : main)
         if (sheet.parentNode !== parent) parent.append(sheet)
         const rows = new Map([...end.children].map(row => [row.key, row]))
         for (const removed of [false, true]) {
@@ -553,7 +621,7 @@ export async function reader(id) {
             footer.push(heading)
             for (const t of threads) {
                 const row = rows.get(t.id) || el("div", "row",
-                    button(t.written_on.quote || t.comments[0].body, () => openThread(t), "excerpt"),
+                    button(quoteOf(t) || t.comments[0].body, () => openThread(t), "excerpt"),
                     t.written_on.file ? writtenOn(t) : "",
                     removed && (old || !t.written_on.file) ? original(t) : "", el("span", "counts"))
                 row.key = t.id
@@ -564,6 +632,7 @@ export async function reader(id) {
         }
         reconcile(end, footer)
         updateSheet?.()
+        drawHighlights()
         position()
     }
     function original(t) {
@@ -574,11 +643,21 @@ export async function reader(id) {
         let y = 0
         if (margin.matches) {
             const top = article.getBoundingClientRect().top
-            const positions = [...notes].map(([line, group]) => ({
+            const positions = [...notes.values()].map(group => ({
                 group, height: group.offsetHeight,
-                start: blocks.get(line).getBoundingClientRect().top - top
+                start: (group.words ? topOf(group.words) : blocks.get(group.line).getBoundingClientRect().top) - top
             }))
-            for (const {group, start, height} of positions.sort((a,b) => a.start - b.start)) {
+            // The open thread stays beside its text, and the notes above it make room. It comes
+            // first on its line, so that a new note there does not move what someone is writing.
+            const open = ({group}) => group.contains(sheet) && !sheet.hidden
+            const order = one => one.start - (open(one) ? 8 : 0)
+            positions.sort((a,b) => order(a) - order(b))
+            const active = positions.findIndex(open)
+            for (let i = active - 1; i >= 0; i--) {
+                const next = positions[i+1]
+                positions[i].start = Math.min(positions[i].start, next.start - positions[i].height - 14)
+            }
+            for (const {group, start, height} of positions) {
                 y = Math.max(y, start + 4)
                 group.style.top = y + "px"
                 y += height + 14
@@ -595,13 +674,20 @@ export async function reader(id) {
         return copy.textContent
     }
 
-    function threadAt(target) {
+    // The thread on the shortest words at this point, or the one on the whole passage.
+    function threadAt({target, clientX, clientY}) {
         const block = target.closest("[data-line]")
         if (!block || target.closest("a, button, .notes")) return
-        return visible.find(t => lineOf(t) === Number(block.dataset.line))
+        const line = Number(block.dataset.line)
+        const shown = visible.filter(t => !t.resolved || t === current)
+            .map(t => ({t, words: wordsOf(t)})).filter(({words}) => words)
+        return smallestAt(shown, line, clientX, clientY)?.t || onPassage(line)
+    }
+    function onPassage(line) {
+        return visible.find(t => lineOf(t) === line && !wordsOf(t))
     }
     article.onclick = e => {
-        const t = threadAt(e.target)
+        const t = threadAt(e)
         if (!t || e.detail > 1 || endsSelection || !getSelection().isCollapsed) return
         // Opening scrolls the page, so first see whether a double click follows.
         opening = setTimeout(() => {
@@ -613,8 +699,18 @@ export async function reader(id) {
         if (e.key !== "Enter" || !block || e.target.closest("a, button, .notes") ||
             !getSelection().isCollapsed) return
         e.preventDefault()
-        const t = threadAt(e.target)
-        if (!old || t) open(Number(block.dataset.line), old ? t : undefined)
+        const line = Number(block.dataset.line)
+        const t = onPassage(line) || (old && visible.find(other => lineOf(other) === line))
+        if (!old || t) open(line, old ? t : undefined)
+    }
+    for (const name of ["focusin", "focusout"]) {
+        main.addEventListener(name, e => {
+            const at = (name === "focusin" ? e.target : e.relatedTarget)?.closest?.(".note")
+            const t = at ? visible.find(other => other.id === at.firstChild.dataset.thread) : null
+            if (t === pointed) return
+            pointed = t
+            drawHighlights()
+        })
     }
 
     // A picture has no text to select, so its passage gets a button of its own.
@@ -644,7 +740,7 @@ export async function reader(id) {
                 return node.matches(".notes, .note-row, button") ? NodeFilter.FILTER_REJECT :
                     NodeFilter.FILTER_SKIP
             })
-        let first, last
+        let first, last, firstWord, lastWord
         while (walker.nextNode()) {
             const node = walker.currentNode
             const block = node.parentElement.closest("[data-line]")
@@ -660,10 +756,14 @@ export async function reader(id) {
             }
             last = {node, start, end, block}
             first ??= last
+            if (node.nodeType === Node.TEXT_NODE) {
+                lastWord = last
+                firstWord ??= last
+            }
         }
         if (!first) return
         const backward = range.startContainer === made.focusNode && range.startOffset === made.focusOffset
-        return {first, last, backward, line: Number(first.block.dataset.line)}
+        return {first, last, firstWord, lastWord, backward, line: Number(first.block.dataset.line)}
     }
     function currentSelection() {
         const s = getSelection()
@@ -697,11 +797,17 @@ export async function reader(id) {
     function comment() {
         if (!chosen || busy) return
         // A tap may have cleared the selection, and a key can come before its event.
-        const {line} = selection() || chosen
+        const {line, firstWord, lastWord} = selection() || chosen
+        const place = firstWord && {
+            start: pointOf(firstWord.block, firstWord.node, firstWord.start),
+            end: pointOf(lastWord.block, lastWord.node, lastWord.end)
+        }
         pressed = false
         hideOffer()
         getSelection().removeAllRanges()
-        open(line, null)
+        // Pictures have no words, so a selection of nothing else is on their passage.
+        if (place) open(place.start.line, null, null, false, null, {...place, quote: findWords(blocks, place).quote})
+        else open(line, null)
     }
 
     function edge({node, start, end}, atStart) {
@@ -834,10 +940,11 @@ export async function reader(id) {
     function close() {
         if (busy) return
         sheet.hidden = true
-        selected?.classList.remove("selected")
+        selected?.classList.remove("selected", "beside")
         main.classList.remove("reading")
         updateSheet = null
-        current = selected = pending = null
+        current = selected = pending = picked = null
+        offerDrafts()
         markers()
         if (panel.forOne) showPanel(false)
         returnTo?.focus({preventScroll:true})
@@ -872,6 +979,14 @@ export async function reader(id) {
         field.scrollTop = scroll
     }
 
+    function passageBox() {
+        const words = current ? wordsOf(current) : picked
+        if (!words) return selected.getBoundingClientRect()
+        const box = boxOf(words)
+        // Of a long selection, the first line leads to the rest.
+        return box.height < viewport.height * .4 ? box : words.parts[0].first.getBoundingClientRect()
+    }
+
     function fit() {
         if (sheet.hidden) return
         const body = sheet.querySelector(".conversation")
@@ -881,7 +996,7 @@ export async function reader(id) {
         // discussion while editing there or when a phone keyboard is up.
         sheet.classList.remove("pinned")
         if (selected) {
-            const passage = selected.getBoundingClientRect()
+            const passage = passageBox()
             const gap = sheet.getBoundingClientRect().top - passage.top
             sheet.classList.toggle("pinned", viewport.height < 550 ||
                 gap > viewport.height * .45 || (narrow && selected.matches("li")))
@@ -900,14 +1015,14 @@ export async function reader(id) {
         if (selected) {
             if (inline) {
                 position()
-                const start = selected.getBoundingClientRect().top
+                const start = passageBox().top
                 const bottom = sheet.getBoundingClientRect().bottom
                 const room = viewport.height - header.offsetHeight - 20
                 scrollBy(0, start - header.offsetHeight - 10 - Math.max(0, room - (bottom - start)) / 2)
                 return
             }
             const space = narrow ? sheet.getBoundingClientRect().top : innerHeight
-            const rect = selected.getBoundingClientRect()
+            const rect = passageBox()
             const top = header.offsetHeight
             scrollBy(0, rect.top - Math.max(top + 6, (space - rect.height + top) / 2))
         }
@@ -917,15 +1032,21 @@ export async function reader(id) {
     viewport.addEventListener("resize", followOffer)
     viewport.addEventListener("scroll", followOffer)
 
-    function open(line, t, saved, keepPlace = false, spot = null) {
+    // The place has the exact words that a new comment is on. Without one it is on the passage.
+    function open(line, t, saved, keepPlace = false, spot = null, place = null) {
         if (busy) return
         pending = null
         if (!keepPlace) sheet.classList.remove("pinned")
         if (sheet.hidden) returnTo = blocks.get(line) || document.activeElement
-        selected?.classList.remove("selected")
+        selected?.classList.remove("selected", "beside")
         current = t
+        pointed = null
+        picked = !t && place ? findWords(blocks, place) : null
         selected = blocks.get(line)
-        selected?.classList.add("selected")
+        // Only a comment on the whole passage marks it. Beside is where words were that have changed.
+        if (!(t ? wordsOf(t) : picked)) {
+            selected?.classList.add(!old && t?.written_on.selection ? "beside" : "selected")
+        }
         main.classList.add("reading")
         if (wide) showPanel(true, !!set && (panel.hidden || panel.forOne))
         sheet.hidden = false
@@ -933,7 +1054,8 @@ export async function reader(id) {
         const dismiss = button("×", close)
         dismiss.ariaLabel = "Close discussion"
         const heading = t ? (t.resolved ? "Resolved" : "Discussion") :
-            spot ? "Comment on a spot" : line === null ? "Comment on document" : "Comment on passage"
+            spot ? "Comment on a spot" : line === null ? "Comment on document" :
+            picked ? "Comment on selection" : "Comment on passage"
         const header = el("div", "head", el("strong", "", heading), dismiss)
         sheet.replaceChildren(header, body)
         const tabs = el("div", "tabs")
@@ -945,17 +1067,19 @@ export async function reader(id) {
         if (t) {
             if (!old && selected) header.insertBefore(button("New thread", () => {
                 if (busy) return
-                open(line, null, null, true)
+                const words = wordsOf(t)
+                open(line, null, null, true, null, words && {...t.now.selection, quote: words.quote})
             }), dismiss)
-            if (!old && !t.written_on.file && ["changed", "removed", "earlier"].includes(t.now.state)) {
-                body.append(el("p", "notice", t.now.state === "changed" ?
+            const changed = hasChanged(t)
+            if (changed || (!old && !t.written_on.file && !wordsOf(t) && ["removed", "earlier"].includes(t.now.state))) {
+                body.append(el("p", "notice", changed ?
                     "The text has changed since " : t.now.state === "earlier" ?
                     "Written on " : "Text removed since ", original(t)),
-                    el("blockquote", "", t.written_on.quote))
-            }
+                    el("blockquote", "", quoteOf(t)))
+            } else if (t.written_on.selection) body.append(el("blockquote", "quote", quoteOf(t)))
             if (t.written_on.file) body.append(writtenOn(t))
-        } else if (selected) body.append(el("blockquote", "passage", passageText(selected)))
-        const controls = !old && compose(line, t, header, saved, body, spot)
+        } else if (selected) body.append(el("blockquote", "passage", picked ? picked.quote : passageText(selected)))
+        const controls = !old && compose(line, t, header, saved, body, spot, picked && place)
         const buttons = new Map()
         let shown = 0
         updateSheet = () => {
@@ -996,9 +1120,15 @@ export async function reader(id) {
         dismiss.focus({preventScroll:true})
     }
 
-    function compose(line, t, header, saved, body, spot) {
+    function compose(line, t, header, saved, body, spot, place) {
+        if (place && characters(place.quote) > MOST_CHARACTERS) {
+            body.append(el("p", "notice", "Select up to " + MOST_CHARACTERS.toLocaleString("en") +
+                " characters to comment on them."))
+            return
+        }
         const target = t ? "threads/" + encodeURIComponent(t.id) : path
-        const storage = saved || key + (t ? target : doc.version + ":" + (spot ? "spot" : line))
+        const storage = saved || key + (t ? target : doc.version + ":" + (spot ? "spot" :
+            place ? [place.start.line, place.start.offset, place.end.line, place.end.offset].join("-") : line))
         const field = el("textarea")
         field.placeholder = t ? "Write a reply…" : "Write a comment…"
         field.ariaLabel = field.placeholder
@@ -1010,6 +1140,7 @@ export async function reader(id) {
         if (saved) {
             header.firstChild.textContent = "Draft on v" + draft.version +
                 (draft.line ? ", line " + draft.line : "")
+            if (draft.selection && !place) body.append(el("blockquote", "quote", draft.selection.quote))
         }
         field.value = draft?.body || ""
         // What the page says is taken once, here, so that nothing it sends later changes the comment.
@@ -1036,11 +1167,13 @@ export async function reader(id) {
                 (!saved || draft.version === doc.version) ? on : null
         }
         function keep() {
-            const {version, line: was} = draft || {}
+            const {version, line: was, selection = place && {quote: place.quote, start: place.start, end: place.end}} =
+                draft || {}
             draft = {body: field.value, request_id: crypto.randomUUID()}
             if (!t) {
                 draft.version = version ?? doc.version
                 draft.line = line ?? was
+                if (selection) draft.selection = selection
                 if (included) Object.assign(draft, on)
             }
             sessionStorage.setItem(storage, JSON.stringify(draft))
@@ -1071,8 +1204,8 @@ export async function reader(id) {
                 if (t) Object.assign(t, result, {now:t.now})
                 else {
                     if (result.latest !== doc.version) {
-                        result.now = saved && (result.written_on.line !== null || result.written_on.file) ?
-                            {line:null, state:"earlier"} : {line, state:"same"}
+                        const {version, line: was, file} = result.written_on
+                        result.now = version !== doc.version && (was !== null || file) ? elsewhere(result) : asWritten(result)
                     }
                     const found = doc.threads.find(other => other.id === result.id)
                     if (found) Object.assign(found, result)
@@ -1100,6 +1233,7 @@ export async function reader(id) {
                 try {
                     const result = await api(target + (t ? "/comments" : "/threads") + "?html=1", "POST", draft)
                     sessionStorage.removeItem(storage)
+                    offerDrafts()
                     field.value = ""
                     grow(field)
                     send.textContent = t ? "Reply" : "Comment"
@@ -1168,11 +1302,9 @@ export async function reader(id) {
             // Positions in the latest text may refer to entirely different passages.
             if (fresh.version !== doc.version) {
                 if (existing) thread.now = existing.now
-                else if (thread.written_on.version === doc.version) thread.now = {
-                    line:thread.written_on.line, state:"same"
-                }
+                else if (thread.written_on.version === doc.version) thread.now = asWritten(thread)
                 else if (thread.written_on.line !== null) continue
-                else if (thread.written_on.file) thread.now = {line:null, state:"earlier"}
+                else if (thread.written_on.file) thread.now = elsewhere(thread)
             }
             if (existing) Object.assign(existing, thread)
             else doc.threads.push(thread)

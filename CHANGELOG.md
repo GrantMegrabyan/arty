@@ -4,6 +4,21 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
+The database changes. The upgrade does that by itself and leaves the old one beside it as
+`arty.db.before-8`. To go back to 0.9.0, [restore that copy](README.md#restore).
+
+- A comment belongs to the exact text you selected, from part of a word to several paragraphs, and only that text is
+  highlighted. Comments may overlap, and a click opens the one on the shortest text.
+- The thread stands beside its highlight. Opening one, or moving the focus to its note, makes the highlight stronger.
+- In a new version the highlight follows the text, also where the text around it changed or it moved. If the words
+  themselves changed, the thread keeps its quote, says so and stays at its old passage. arty never picks other words.
+- A resolved thread has no highlight until you show resolved threads and open it.
+- `written_on` and `now` have the new field `selection`, also in the feed, with the exact words and where they are. It is
+  `null` for every comment that is on a whole passage, a file or the document. All other fields mean what they meant.
+- Comments made before this version stay on their passages.
+
 ## 0.9.0
 
 The database changes. The upgrade does that by itself and leaves the old one beside it as

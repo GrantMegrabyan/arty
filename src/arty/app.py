@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl
 from arty import access, db, docs, feed, files, pages, threads
 from arty.access import Caller, Refused, Who
 from arty.render import Limits, render
+from arty.selection import MAX_SELECTION, Point, Span
 
 if TYPE_CHECKING:
     from _typeshed.wsgi import StartResponse, WSGIApplication, WSGIEnvironment
@@ -25,6 +26,8 @@ MAX_BODY = 64 * 1024
 MAX_JSON_BYTES_PER_BYTE = 6
 MAX_DOCUMENT_BODY = MAX_JSON_BYTES_PER_BYTE * max(docs.MAX_MARKDOWN, files.MAX_TEXT) + MAX_BODY
 MAX_COMMENT_BODY = MAX_JSON_BYTES_PER_BYTE * threads.MAX_COMMENT + MAX_BODY
+MAX_QUOTE_BYTES = 8 * MAX_SELECTION
+MAX_THREAD_BODY = MAX_JSON_BYTES_PER_BYTE * MAX_QUOTE_BYTES + MAX_COMMENT_BODY
 MAX_LIST = 200
 MAX_QUERY = 200
 POLICY = (
@@ -42,6 +45,7 @@ ASSETS = {
     "/site/tools.js": ("tools.js", "text/javascript"),
     "/site/app.js": ("app.js", "text/javascript"),
     "/site/reader.js": ("reader.js", "text/javascript"),
+    "/site/highlight.js": ("highlight.js", "text/javascript"),
     "/site/page.js": ("page.js", "text/javascript"),
     "/site/pictures.js": ("pictures.js", "text/javascript"),
     "/site/style.css": ("style.css", "text/css"),
@@ -117,6 +121,20 @@ class Call:
             return threads.Spot(file, place)
         return threads.Spot(file, None, fraction("x", x), fraction("y", y))
 
+    def selection(self) -> tuple[Span, str] | None:
+        sent = self.body.get("selection")
+        if sent is None:
+            return None
+        if self.body.get("file") is not None:
+            raise invalid("Send either selection or file.")
+        if not isinstance(sent, dict):
+            raise invalid("selection must be an object with quote, start and end.")
+        quote = sent.get("quote")
+        if not isinstance(quote, str):
+            raise invalid("The quote of the selection must be a string.")
+        sized("quote", quote, MAX_QUOTE_BYTES)
+        return Span(point("start", sent.get("start")), point("end", sent.get("end"))), quote
+
     def whole_number(self, name: str) -> int:
         value = self.body.get(name)
         if type(value) is not int or value < 0:
@@ -155,6 +173,15 @@ class Route:
         pattern = API + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", self.path)
         found = re.fullmatch(pattern, path) if method == self.method else None
         return found.groupdict() if found else None
+
+
+def point(name: str, value: object) -> Point:
+    line, offset = (
+        (value.get("line"), value.get("offset")) if isinstance(value, dict) else (None, None)
+    )
+    if type(line) is not int or type(offset) is not int or line < 1 or offset < 0:
+        raise invalid(f"The {name} of the selection must have a line and an offset in it.")
+    return Point(line, offset)
 
 
 def fraction(name: str, value: object) -> float:
@@ -369,6 +396,7 @@ def start_thread(call: Call) -> Answer:
     latest, thread = threads.start(
         *(call.db, call.path["id"], version, line, body, request_id, call.caller),
         call.spot(),
+        call.selection(),
     )
     if call.query.get("html") == "1":
         thread["latest"] = latest
@@ -422,7 +450,7 @@ ROUTES: Sequence[Route] = (
     Route("GET", "/docs/{id}/versions", Who.BOTH, list_versions),
     Route("DELETE", "/docs/{id}/versions/{n}/files", Who.OWNER, drop_files),
     Route("DELETE", "/docs/{id}", Who.OWNER, delete_doc),
-    Route("POST", "/docs/{id}/threads", Who.BOTH, start_thread, MAX_COMMENT_BODY),
+    Route("POST", "/docs/{id}/threads", Who.BOTH, start_thread, MAX_THREAD_BODY),
     Route("GET", "/threads/{id}", Who.BOTH, read_thread),
     Route("POST", "/threads/{id}/comments", Who.BOTH, reply, MAX_COMMENT_BODY),
     Route("PATCH", "/threads/{id}", Who.OWNER, resolve),

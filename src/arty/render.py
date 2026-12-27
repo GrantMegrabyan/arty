@@ -1,10 +1,11 @@
 import re
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from html import escape
+from html.parser import HTMLParser
 from typing import Self
 
 from markdown_it import MarkdownIt
@@ -97,6 +98,12 @@ class Block:
     text: str
 
 
+@dataclass(frozen=True)
+class Shown:
+    line: int
+    text: str
+
+
 class Html(RendererHTML):
     def fence(self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
         token = tokens[idx]
@@ -148,6 +155,40 @@ def render_blocks(markdown: str, limits: Limits, pictures: Mapping[str, str]) ->
         if align:
             token.attrSet("class", f"align-{align}")
     return str(parser.renderer.render(tokens, parser.options, env))
+
+
+class ShownText(HTMLParser):
+    """Collects the text of each block as a browser has it, without that of the blocks inside."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.inside: list[int | None] = []
+        self.found: dict[int, list[str]] = {}
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("br", "hr", "img"):
+            return
+        line = dict(attrs).get("data-line")
+        self.inside.append(int(line) if line else self.inside[-1] if self.inside else None)
+        if line:
+            self.found[int(line)] = []
+
+    def handle_endtag(self, tag: str) -> None:
+        self.inside.pop()
+
+    def handle_data(self, data: str) -> None:
+        if self.inside and (line := self.inside[-1]) is not None:
+            self.found[line].append(data)
+
+
+def shown(markdown: str, pictures: Iterable[str] = ()) -> list[Shown]:
+    """The text of each block without its Markdown. Pictures are the names of the files with it."""
+    limits = Limits()
+    limits.colour = Budget(-1)
+    parser = ShownText()
+    parser.feed(render(markdown, limits, {name: name for name in pictures}))
+    parser.close()
+    return [Shown(line, "".join(parts)) for line, parts in parser.found.items()]
 
 
 def blocks(markdown: str) -> list[Block]:

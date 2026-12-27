@@ -31,6 +31,8 @@ PAGE = "<!doctype html><title>Settings</title><script src=js/app.js></script><h1
 PICTURE = b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
 
 DRAWING = '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>'
+BIRDS = "They sing before sunrise.\n\nListen for ten minutes.\n"
+LATER = "# Birds\n\nThey sing often before sunrise.\n\nListen for one hour.\n"
 REPORT = "# Report\n\n![Before](before.gif)\n"
 
 
@@ -65,6 +67,13 @@ def write(agent: Api, owner: Api, upload: Callable[[bytes], object]) -> None:
     start("before-after", None, "Good drawing.", file="after.svg")
     report = {"title": "Report", "markdown": REPORT, "files": files, "base": 0}
     assert agent("PUT", "/docs/report", report)[0] == 201
+
+    agent.publish("birds", BIRDS, 0, "Birds")
+    for line, at, quote in ((1, 10, "before sunrise"), (3, 11, "ten minutes")):
+        start_at, end_at = ({"line": line, "offset": n} for n in (at, at + len(quote)))
+        selection = {"quote": quote, "start": start_at, "end": end_at}
+        start("birds", line, f"On {quote}.", selection=selection)
+    agent.publish("birds", LATER, 1, "Birds")
 
 
 def main() -> None:

@@ -44,6 +44,12 @@ def comment(block: Locator) -> None:
     expect(offer).to_be_hidden()
 
 
+def comment_on_passage(block: Locator) -> None:
+    """A comment on the whole passage, which only the keyboard starts."""
+    block.press("Enter")
+    expect(block.page.locator("aside strong")).to_contain_text("Comment on passage")
+
+
 class Server:
     def __init__(self, base: str, agent: Api) -> None:
         self.base = base

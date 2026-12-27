@@ -57,7 +57,7 @@ def find(db: sqlite3.Connection, seen: int, caller: Caller, base_url: str) -> li
         " LEFT JOIN people ON people.id = events.person_id"
         " LEFT JOIN agents ON agents.id = events.agent_id"
         " LEFT JOIN docs ON docs.id = events.doc_id"
-        " LEFT JOIN threads ON threads.id = events.thread_id"
+        f" LEFT JOIN threads ON threads.id = events.thread_id {threads.WITH_SELECTION}"
         " LEFT JOIN comments ON comments.id = events.comment_id"
         " WHERE events.seq > ? AND (? IS NULL OR events.agent_id IS NOT ?)"
         " ORDER BY events.seq LIMIT ?",
@@ -77,5 +77,7 @@ def find(db: sqlite3.Connection, seen: int, caller: Caller, base_url: str) -> li
             event["thread"] = summary = threads.summary(*thread)
             for part, text in (("written_on", "quote"), ("now", "text")):
                 summary[part][text] = summary[part][text] and summary[part][text][:MAX_QUOTE]
+            if selected := summary["written_on"]["selection"]:
+                selected["quote"] = selected["quote"][:MAX_QUOTE]
         found.append(event)
     return found

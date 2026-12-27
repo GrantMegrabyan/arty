@@ -106,6 +106,16 @@ MIGRATIONS: Sequence[Migration] = (
         "ALTER TABLE threads ADD COLUMN y REAL"
         " CHECK ((x IS NULL) = (y IS NULL) AND (y IS NULL OR y BETWEEN 0 AND 1))",
     ),
+    (
+        "CREATE TABLE selections (thread_id TEXT PRIMARY KEY NOT NULL REFERENCES threads (id),"
+        " quote TEXT NOT NULL, text_before TEXT NOT NULL, text_after TEXT NOT NULL,"
+        " start_line INTEGER NOT NULL, start_offset INTEGER NOT NULL,"
+        " end_line INTEGER NOT NULL, end_offset INTEGER NOT NULL,"
+        # The last version that still had the words, and where they are in it.
+        " now_version INTEGER NOT NULL,"
+        " now_start_line INTEGER NOT NULL, now_start_offset INTEGER NOT NULL,"
+        " now_end_line INTEGER NOT NULL, now_end_offset INTEGER NOT NULL)",
+    ),
 )
 
 
