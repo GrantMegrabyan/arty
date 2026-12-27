@@ -54,8 +54,7 @@ reply reopens a resolved thread, so that no answer goes unseen.
 
 A thread hangs on a block: a heading, paragraph, code block or table row. The name of a block is the line
 it starts on. No two blocks start on the same line, and unlike a count of blocks that number survives a
-change of Markdown library. Selecting text in the reader picks the block, and the selected words themselves
-are not stored.
+change of Markdown library. A comment on selected text also keeps the exact words. See below.
 
 Each new version is compared with the one before:
 
@@ -64,6 +63,44 @@ Each new version is compared with the one before:
    old text beside it. A wrong guess is therefore visible.
 3. If nothing is similar, the text was removed. The thread moves to the end of the document and can still
    be answered.
+
+### Exact words
+
+A selection is a quote and two points. A point is the line of a block and an offset into the text the page shows of it. The
+Markdown cannot give the offset, since `**` and link addresses are not on the screen. So the server renders the version, takes
+the text of each block out of that HTML, and compares the words at the points with the quote the browser sent. It
+stores its own words and not the browser's.
+
+They are in a table of their own, `selections`, with one row for a thread that has them. The rows of older threads did
+not change in the upgrade, and such a thread stays on its block. There was no way without a change to the database: the
+quote and the points have to be kept, and no column was free for them.
+
+In each new version arty looks for the words:
+
+1. The block of the old version has a partner in the new one: the same text, the similar one from above, or a
+   similar one between the same two neighbours.
+2. Inside that partner a comparison word by word says which words stayed. All selected words must be among them, in one
+   piece. Selections over several blocks need all their blocks, still one after the other.
+3. If that finds nothing, the words may have moved. They count as found if they and the unchanged words around them
+   have at least 20 characters, and that text is in the old and in the new version exactly once.
+
+- **A wrong highlight is worse than none.** If the text occurs more or less often than before and the words around it do not
+  settle which one is meant, arty shows the thread as changed.
+- **A word is the smallest unit.** With `10` selected, `100` or `10.5` is another word. Someone who selected part of a word loses
+  the highlight when the rest of that word is edited. Scripts without spaces between words count each character.
+- **White space and Markdown do not count,** so wrapping lines anew or making a word bold loses nothing.
+- **The last version that had the words is stored** with their place in it. If a later version brings them back, the
+  highlight returns.
+
+The page draws highlights with the browser's CSS Custom Highlight API and leaves the document's nodes alone. Links, copying and
+the reader's own selection therefore work as without comments, and highlights can overlap. The highlight is not
+a node, so arty looks up itself what is under a click, and takes the shortest of the texts there. A screen reader hears the quote in the
+note and not the highlight. A browser without that API shows the threads and their quotes, without highlights.
+
+A thread whose words changed stays at its block and marks no text. A comment that is only on pictures has no
+words, and stays on the block.
+
+### Files and spots
 
 A comment on a page or a picture set names a file, and a place in it or a spot of the picture. The thread keeps the
 hash of that file, so arty can say whether the latest version has the same one, also after the files of the old version

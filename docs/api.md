@@ -233,13 +233,15 @@ curl -H "Authorization: Bearer $token" $site/api/v1/threads/$thread/comments \
   with the same one does not post it twice. Using it for another comment gives 409.
 - **Limit:** 20 KiB of Markdown for one comment.
 
+To comment on [exact words](#on-exact-words) of a document, send a `selection`.
+
 Both answer with the thread, which looks the same everywhere:
 
 ```json
 {"id": "5d0c6a1f2b3e4f70", "resolved": false,
  "written_on": {"version": 1, "line": 14, "quote": "Entries expire after an hour.",
-                "file": null, "place": null, "x": null, "y": null},
- "now": {"state": "changed", "line": 16, "text": "Entries expire after a day."},
+                "file": null, "place": null, "x": null, "y": null, "selection": null},
+ "now": {"state": "changed", "line": 16, "text": "Entries expire after a day.", "selection": null},
  "doc": "cache-design",
  "comments": [{"id": "81b2c3d4e5f60718", "by": {"kind": "person", "name": "Sam"},
                "at": "2026-01-31T14:30:00Z", "body": "Why an hour?"}]}
@@ -272,6 +274,46 @@ option, starting a thread also returns `latest`, the version that `now` refers t
 A comment may be written on an older version, and is carried to the latest in the same way. Only
 deleting the document deletes a comment.
 
+### On exact words
+
+The owner comments on the exact words they select in the browser. `line`, `quote`, `now.state`, `now.line` and
+`now.text` are then about the block in which the selection starts, as for any other comment. The words are in `selection`:
+
+```json
+{"written_on": {"version": 1, "line": 14, "quote": "Entries expire after **an hour**, or on a restart.",
+                "file": null, "place": null, "x": null, "y": null,
+                "selection": {"quote": "an hour", "before": "Entries expire after ", "after": ", or on a restart.",
+                              "start": {"line": 14, "offset": 21}, "end": {"line": 14, "offset": 28}}},
+ "now": {"state": "changed", "line": 16, "text": "Entries always expire after **an hour**, or on a restart.",
+         "selection": {"state": "same", "start": {"line": 16, "offset": 28}, "end": {"line": 16, "offset": 35}}}}
+```
+
+- **`selection` is `null`** in a comment that is not on exact words: one on a whole block, a file or the document, and
+  each one made before arty kept the words.
+- **`quote`** is the text as the page shows it, without the Markdown. Between two blocks it has a line break. In the feed it is
+  cut to 500 characters.
+- **`before` and `after`** are up to 32 characters around it in the same block, to tell the same words in two places apart.
+- **`start` and `end`** say where the words are. `line` is the first line of a block. `offset` counts the characters
+  (Unicode code points) of the text the page shows of that block, from 0, and `end` is just after the last one. The text
+  of a block inside another, such as a nested list item, counts only for the inner one.
+- **`now.selection.state`** is `same` while the latest version has these words, and `start` and `end` are then their place in
+  it, also if they moved. If a word was edited or removed, it is `changed`, and `start` and `end` are `null`. arty also says
+  `changed` when it cannot tell which of several places is the right one. If the words return, so does `same`.
+- **The two states are separate.** An edit elsewhere in the block makes `now.state` `changed` and leaves the selection `same`. A
+  sentence that moved into another block can leave `now.state` `removed` and the selection `same`.
+
+To start such a thread, send `selection` with `quote`, `start` and `end`, in place of `line`:
+
+```sh
+curl -H "Authorization: Bearer $token" $site/api/v1/docs/cache-design/threads --json '{"version": 1,
+  "selection": {"quote": "an hour", "start": {"line": 14, "offset": 21}, "end": {"line": 14, "offset": 28}},
+  "body": "Why an hour?", "request_id": "3f1f"}'
+```
+
+The server takes the words from its own copy of the version. A `quote` that differs from them in more than white space gives
+422, and so do a place the version does not have, a `line` of another block, a `file` beside it and more than 10,000
+characters.
+
 ### On a file, a place or a spot
 
 In place of `line`, a comment on an HTML page or a picture set can name a file. This one is on a spot of a picture:
@@ -285,8 +327,8 @@ The thread then has these, and a comment that is not on a file has `null` in `fi
 
 ```json
 {"written_on": {"version": 1, "line": null, "quote": null,
-                "file": "after.png", "place": null, "x": 0.25, "y": 0.6},
- "now": {"state": "same", "line": null, "text": null}}
+                "file": "after.png", "place": null, "x": 0.25, "y": 0.6, "selection": null},
+ "now": {"state": "same", "line": null, "text": null, "selection": null}}
 ```
 
 - **`file`** is the name of a file of that version. It may stand alone, for the whole file.

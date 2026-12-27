@@ -124,15 +124,23 @@ docker compose exec app arty revoke 3
 ```
 
 Once a document is there, select some text to comment on it. A button appears where the selection
-ends, or in a corner of the window on a touch screen. The comment is on the whole passage: a heading,
-paragraph, list item, code block or table row. If you select several, it is on the first. A picture
-without text beside it has its own comment button.
+ends, or in a corner of the window on a touch screen. The comment is on exactly the text you selected, from part
+of a word to several paragraphs, up to 10,000 characters. That text is highlighted, and the thread stands beside it.
+A picture without text beside it has its own comment button.
 
 With the keyboard, press **Tab** to reach the button after selecting, and **Escape** to hide it. You can also
-move to a passage with **Tab** and press **Enter**, without selecting anything.
+move to a passage with **Tab** and press **Enter**, without selecting anything. That comment is on the whole passage: a
+heading, paragraph, list item, code block or table row. So are the comments made before arty kept the exact text.
 
-Click a passage that has a comment, or its number, to read the discussion. Choose **New thread** there
-to start another one on the same passage. Send a comment or reply with **Command-Enter** or
+Click a highlight, a passage with a comment on all of it, or a note, to read the discussion. Its highlight then gets
+stronger. Where highlights overlap, a click opens the one on the shortest text, and the others are one click further, as
+**Thread 1**, **Thread 2** and so on. Choose **New thread** to start another one on the same text. A resolved thread has
+no highlight. To find its text, show the resolved threads and open it.
+
+When the document changes, the highlight follows its text, also where the text moved. If the text itself was edited or
+removed, the thread keeps the old words as its quote and says that the text has changed.
+
+Send a comment or reply with **Command-Enter** or
 **Ctrl-Enter**. If sending fails, use **Retry** to send it safely again.
 
 Every code block has a button that copies its code.

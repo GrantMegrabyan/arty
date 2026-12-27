@@ -151,8 +151,14 @@ jq '.events[] | select(.type == "comment")
      on: .thread.written_on, now: .thread.now, body: .comment.body}' events.json
 ```
 
-In `on`, `quote` is the text the comment was written on. If it and `file` are both `null`, the comment is on the whole
-document. `now` says where that text is in the latest version and whether it has changed. You do not see your own comments.
+**`on.selection.quote` has the exact words the comment is about.** `on.quote` is the whole passage around them in Markdown.
+If the same words are there twice, `on.selection.before` and `after` have the text on each side.
+
+- If `selection` is `null`, the comment is on the whole `quote`. If `quote` and `file` are `null` too, it is on the whole document.
+- `now` says where the passage is in the latest version and whether it has changed, and `now.selection.state` says the same
+  of the exact words: `same` or `changed`.
+
+You do not see your own comments.
 
 Once you have handled them all, store your place:
 
@@ -171,7 +177,7 @@ jq -er .next events.json > cursor.new && mv cursor.new cursor
 Such a comment has a `file` in `on`. This one is on a spot of a picture in a picture set:
 
 ```json
-{"version": 1, "line": null, "quote": null, "file": "after.png", "place": null, "x": 0.25, "y": 0.6}
+{"version": 1, "line": null, "quote": null, "file": "after.png", "place": null, "x": 0.25, "y": 0.6, "selection": null}
 ```
 
 `x` and `y` are fractions of the width and the height, from the top left corner. Multiply them by the size of your

@@ -5,10 +5,12 @@ from typing import Any
 
 import pytest
 from conftest import Api
-from pages import Server
+from pages import RIVER, Server
 from playwright.sync_api import Locator, Page, expect
 from test_pages import browser, page, server, visitor  # noqa: F401
 from test_selection import drag, offer, point, selected
+
+from arty.render import shown
 
 TEXT = """# Walk
 
@@ -441,3 +443,24 @@ def test_a_hundred_comments(walk: Page, server: Server, owner: Api) -> None:  # 
     }""")
     print(f"open {opened:.0f} ms, slowest frame {slowest:.0f} ms, thread {took:.0f} ms")
     assert opened < 10_000 and slowest < 1000 and took < 1000
+
+
+def test_the_server_and_the_browser_see_the_same_text(
+    walk: Page,
+    server: Server,  # noqa: F811
+) -> None:
+    nested = (
+        "- one\n  - two **deep**\n\n    ```\n    a\n\n      b\n    ```\n- three\n\n1. x\n\n   y\n"
+    )
+    signs = 'A &amp; B &copy; <b>c</b> `d  e` "f"  \ng\\\nh \U0001f985 ![i](j) [k](l "m") <https://n.example>\n'
+    quoted = "> o\n> - p\n>\n> q\n\n***\n\n~~r~~ _s_\n\nT | U\n:-: | ---\n`v` | w \\| x\n | y\n"
+    markdown = "\n\n".join([TEXT, nested, signs, quoted, "    code <&>\n\n\tmore", RIVER])
+    assert server.agent.publish("same", markdown)[0] == 201
+    walk.goto("/d/same")
+    walk.locator("article p").first.wait_for()
+    seen = walk.evaluate("""async () => {
+        const {textNodes} = await import("/site/highlight.js")
+        return [...document.querySelectorAll("article [data-line]")].map(block =>
+            [Number(block.dataset.line), textNodes(block).map(node => node.data).join("")])
+    }""")
+    assert [tuple(one) for one in seen] == [(b.line, b.text) for b in shown(markdown)]

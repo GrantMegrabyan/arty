@@ -56,8 +56,8 @@ had, in SQLite's `user_version`, and gets the rest when the server starts.
 - The tests upgrade a database from every earlier schema and compare it with a new one. If a
   migration changes rows, add a test that puts rows in first.
 - `tests/released` has a small database from each released schema. A release that changes the schema adds one,
-  and the tests open them all. `tests/release_data.py` writes it, with a commented Markdown document, an
-  HTML page of several files and a picture set, both with comments on a file: `uv run python tests/release_data.py > tests/released/VERSION-SCHEMA.sql`. Never
+  and the tests open them all. `tests/release_data.py` writes it, with a commented Markdown document, a
+  comment on exact words, an HTML page of several files and a picture set, both with comments on a file: `uv run python tests/release_data.py > tests/released/VERSION-SCHEMA.sql`. Never
   write one again after its release. `0.7.0-6.sql` has no page, and `0.7.0-page-6.sql` has one that 0.7.0
   wrote.
 - Foreign keys are on for every connection, during a migration too. A table that others refer to
@@ -85,6 +85,10 @@ and show a picture only with an `<img>`. `tests/test_picture_attacks.py` tries w
 `src/arty/carry.py` finds where the text of each thread is in a new version. What becomes of a text must
 not depend on which others have comments, so that a late comment on an older version ends up where an
 early one did. For that, the edits found when a version is published are stored with it.
+
+`src/arty/selection.py` does the same for exact words, and rather loses a highlight than puts it on other words. Its text of a
+block, from `shown` in `src/arty/render.py`, must be what `textNodes` in `src/arty/site/highlight.js` finds in the browser, since
+both count offsets in it.
 
 A known limit: when identical blocks are removed and restored in several versions, two of their threads
 can, in rare orders, end up on the same copy. Its text is the right one, and no comment is lost.
