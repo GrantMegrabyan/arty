@@ -1,6 +1,6 @@
 [project]
 name = "arty"
-version = "0.5.1"
+version = "0.6.0"
 description = "Documents your coding agents write, with comments"
 readme = "README.md"
 license = "MIT"
