@@ -44,11 +44,11 @@ for 4, so expect the fourth row, as Firefox 162 showed for WebRTC. Run the attac
   says "Do not type anything private into this page". arty trusts a browser only if a test frame,
   `/page/check/index.html` with an empty allowlist, is refused a request that arty itself can make. That told
   Chrome from Firefox.
-- A page can draw a false sign-in. The bar stays above it, names the publisher and says that arty never asks
-  for a password there.
+- A page can draw a false sign-in. The bar above it names the publisher and says that arty never asks for a
+  password there.
 - A flaw in the browser's sandbox would expose arty. A second address would be a further wall,
   but costs every user a name and a certificate. It can be added later.
-- A page can keep the processor busy, and in Firefox send the tab back.
+- A page can keep the processor busy or, in Firefox, send the tab back.
 
 **Messages from the frame.** arty takes one kind, from step 4 on, and ignores all others. `event.source` must be the
 frame's own window, since the origin is only `"null"`. The data must be
@@ -84,7 +84,7 @@ jq -n --rawfile page mockup.html '{title: "Settings", files: {"index.html": $pag
   curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/settings
 ```
 
-Other files are first uploaded under their SHA-256, unchanged ones not again:
+Other files are first uploaded under their SHA-256, each only once:
 
 ```sh
 hash=$(sha256sum app.js | cut -d' ' -f1)
@@ -95,12 +95,17 @@ jq -n --rawfile page index.html --arg hash $hash '{title: "Settings", base: 1,
   curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/settings
 ```
 
-Text and hashes can be mixed. A picture set is the same with only pictures.
+Text and hashes can be mixed. A picture set is the same call with only pictures:
+
+```json
+{"title": "Before and after", "base": 0,
+ "files": {"before.png": {"sha256": "…"}, "after.png": {"sha256": "…"}}}
+```
 
 - **Names** are `a-z`, `0-9`, `.`, `_` and `-`, with `/` for folders. The ending sets the type: `html`, `css`, `js`,
   `json`, `svg`, `png`, `jpg`, `webp`, `gif`, `woff2`.
 - **Limits:** 1 MiB for HTML sent as text, 5 MiB for an uploaded file, 100 files and 30 MiB for a version, 1 GiB for all
-  files. All fit today's 7 MB request.
+  files. All fit today's 7 MB.
 - **Reading:** `GET /docs/{id}` lists `files` with their hashes, and gives the owner a `page_url`.
   `?format=raw&file=index.html` returns a file as plain text or an attachment, never as a page.
 
@@ -108,7 +113,7 @@ Text and hashes can be mixed. A picture set is the same with only pictures.
 
 In Markdown, `![Before](before.png)` shows the file of that name. Other addresses stay as they are.
 
-A picture set opens as a grid with names, in the order sent. A click enlarges one. Arrow keys
+A picture set opens as a grid, in the order sent. A click enlarges one. Arrow keys
 swap pictures in place, so a difference shows as a jump. Two can stand side by side.
 
 ## Comments
@@ -168,5 +173,5 @@ Each step is a release. Sizes are lines of code and of tests.
 A second address, outside servers, zip files, video, public links, pages inside Markdown, comments
 on an element of a page, and marking differences between pictures.
 
-Ideas: [Open Artifact](https://github.com/iBala/open-artifact), a sandboxed frame on one address, and
-[byagent](https://github.com/anup-a/byagent), keys in addresses and uploads by hash.
+Ideas: [Open Artifact](https://github.com/iBala/open-artifact) and
+[byagent](https://github.com/anup-a/byagent).
