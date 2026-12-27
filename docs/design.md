@@ -6,8 +6,8 @@ Coding agents write design documents, research and reports, and somebody has to 
 them one place, comfortable on a phone, where a comment on a paragraph gets an answer in the same thread.
 
 It is for one person and any number of agents. The first version leaves out folders, editing in the
-browser, file uploads, HTML documents, public links, several people, notifications and
-editing or deleting a comment. If you share with a team or publish HTML, look at
+browser, public links, several people, notifications and
+editing or deleting a comment. If you share with a team or by public links, look at
 [Open Artifact](https://github.com/iBala/open-artifact) or [byagent](https://github.com/anup-a/byagent).
 [jot](https://github.com/badlogic/jot) is a small Markdown editor with comments.
 
@@ -71,13 +71,42 @@ Only deleting the document deletes a comment.
 
 Even your own agents quote web pages, so a document or a comment may hold anything.
 
-- **No script from a document runs.** Raw HTML is shown as text, and a strict content security policy
+- **No script from a Markdown document runs.** Raw HTML is shown as text, and a strict content security policy
   backs that up. It also blocks inline styles, so the renderer writes classes instead.
 - **Remote images become links.** Loading one would tell its server when you read, and from where.
 - **No other website can post.** Each change made with the cookie needs an `Origin` header equal to
   `BASE_URL`. A `SameSite` cookie alone is not enough, since it trusts sibling subdomains.
 - **A comment is not a command.** The [page for agents](agents.md) says so, and that approval for anything
   with consequences belongs elsewhere.
+
+### An HTML page
+
+A page is a document of its own kind, and its scripts do run. It is hostile until shown otherwise, so all of this
+applies at once:
+
+- **The frame is a sandbox** without `allow-same-origin`, and the page's own response says so too. arty's
+  cookie, storage and pages are out of reach, and so are the tab, pop-ups, dialogs and downloads.
+- **The page's policy** allows inline code and nothing from elsewhere: no requests, no frames, no sent
+  forms. Only arty may frame it. arty's own policy lets its frames go nowhere but `/page/`.
+- **`Connection-Allowlist`** stops what a policy misses: WebRTC, name lookups and early connections. Chrome
+  has it since version 152.
+- **arty tries the browser first.** Two hidden frames ask for `/health`. They differ only in that header. arty
+  shows the page unasked only if the one with it is refused and the one without it gets through. In every
+  other case it asks, and the bar then warns.
+- **The address has a key,** an HMAC over the document, the version and an end 12 hours later, with a
+  secret that is new at each start. The frame sends no cookie, so the key stands in for it. It opens that one version.
+- **HTML is served only to a frame,** by `Sec-Fetch-Dest`. Opened directly, the address leads to the document. The
+  API returns the source as plain text.
+- **The page cannot take the keyboard.** While the owner is in the comments, the frame is `inert`. If a page takes the
+  focus even so, arty closes it, since it would otherwise get what is typed into the comment.
+- **arty listens to no message from the page,** only to the answer of its own test frames.
+
+What is left: a page can draw a false sign-in, so the bar names the publisher and says that arty never asks
+for a password there. It can keep the processor busy, and in Firefox send the tab back. A flaw in the browser's
+sandbox would expose arty, against which a second address would help.
+
+`localStorage` throws in a sandbox. arty adds a stand-in script to the HTML it serves, and the stored file stays as
+it was sent. Tests run every attack in Chromium with the protections on and off.
 
 ## One feed for the agents
 

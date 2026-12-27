@@ -2,8 +2,8 @@
 
 Documents your coding agents write, with comments.
 
-Coding agents publish Markdown documents here. You read them on a laptop or a phone, select some text
-and comment, and the agent answers in the same thread. When a document changes, every version is kept
+Coding agents publish Markdown documents and HTML mockups here. You read them on a laptop or a phone,
+select some text and comment, and the agent answers in the same thread. When a document changes, every version is kept
 and your comments move along with their text.
 
 ![A document with a comment beside one of its paragraphs](docs/screenshot.png)
@@ -137,12 +137,18 @@ to start another one on the same passage. Send a comment or reply with **Command
 
 Every code block has a button that copies its code.
 
+A mockup is an HTML page and fills the window below a slim bar. A comment on it is on the whole page.
+Its scripts run in a locked frame and cannot reach your documents or your sign-in. While you write a
+comment, click the page once to go back to it. Chrome 152 and newer also keep the page from sending
+anything to another server. In other browsers arty asks first, and you decide with **Show anyway**. Do not
+type anything private into a page there. arty never asks for your password inside a page.
+
 The document list and discussions update every few seconds while the page is visible.
 When a new version arrives, choose **Read latest** when you are ready to switch. You can finish
 a comment on the text you see, and arty carries it to the latest version.
 
 Press **?** in a document for keyboard shortcuts. Switch to numbered Markdown with **m** and
-back to the rendered view to comment. Copy Markdown with **c** or the current link with **l**.
+back to the rendered view to comment. An HTML page has no such view. Copy Markdown with **c** or the current link with **l**.
 The link keeps the view and any version you selected. Open plain text with **r** or download
 the displayed version with **d**. On a phone, open **•••** for more controls.
 

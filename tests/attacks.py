@@ -174,7 +174,15 @@ class Outside:
         self.selector.close()
 
 
-PROTECTIONS = frozenset({"frame", "policy", "arty", "allowlist"})
+PROTECTIONS = frozenset({"frame", "policy", "arty", "allowlist", "keyboard"})
+SCRIPTS = {
+    "/site/page.js": ("frame", b'    page.sandbox = "allow-scripts allow-forms"\n', b""),
+    "/site/reader.js": (
+        "keyboard",
+        b"stage.inert = panel.contains(e.target)",
+        b"stage.inert = false",
+    ),
+}
 
 
 class Weakened:
@@ -200,16 +208,16 @@ class Weakened:
             if not shown and "arty" not in on and not path.startswith("/page/"):
                 policy, _, _ = changed["Content-Security-Policy"].partition("; frame-src")
                 changed["Content-Security-Policy"] = policy + "; frame-src *"
-            if "Content-Length" in changed and path == "/site/page.js":
+            if path in SCRIPTS:
                 del changed["Content-Length"]
             return start_response(status, list(changed.items()))
 
         body: Iterable[bytes] = self.app(environ, start)  # type: ignore[arg-type]
-        if path == "/site/page.js" and "frame" not in on:
-            line = b'    page.sandbox = "allow-scripts allow-forms"\n'
+        if path in SCRIPTS and SCRIPTS[path][0] not in on:
+            _, line, without = SCRIPTS[path]
             [script] = body
             assert script.count(line) == 1
-            return [script.replace(line, b"")]
+            return [script.replace(line, without)]
         return body
 
 

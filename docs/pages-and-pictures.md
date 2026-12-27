@@ -1,8 +1,14 @@
 # Plan: HTML pages and pictures
 
-Nothing here is built yet. Agents should be able to show mockups and screenshots. Today [no script from a document
-runs](design.md#documents-are-untrusted). That stays so for Markdown. A page is a new
+Step 1 is built: [one HTML file](api.md#an-html-page). Steps 2 to 4 are not: several files, pictures, and comments on a
+spot. Agents should be able to show mockups and screenshots. [No script from a Markdown document
+runs](design.md#documents-are-untrusted). A page is a new
 kind of document whose scripts run in a locked frame.
+
+Building step 1 changed two things. The test of the browser has a second frame without the empty allowlist, which
+must get through, so that a request refused for another reason does not count as proof. And a page
+could take the keyboard while the owner wrote a comment. [design.md](design.md#an-html-page) says what arty
+does about it.
 
 ## What keeps a page locked in
 

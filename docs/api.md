@@ -92,7 +92,7 @@ jq -n --rawfile markdown design.md '{title: "Cache design", $markdown, base: 0}'
 - **`open`** counts a document's unresolved threads, and `waiting_for_you` those of them where an agent
   spoke last.
 
-`GET /docs/{id}` has `id`, `title`, `version`, `latest`, `by`, `at`, `markdown`, `threads` and `url`.
+`GET /docs/{id}` has `id`, `title`, `kind`, `version`, `latest`, `by`, `at`, `markdown`, `threads` and `url`.
 For just the Markdown, use `?format=raw` to read it or `?format=download` for an attachment
 named `{id}.md`. Both accept `version`, ignore rendering and return `text/plain; charset=utf-8`
 with `X-Content-Type-Options: nosniff`. They need the same cookie or token as the JSON response.
@@ -104,6 +104,33 @@ starts on in `data-line`; in a list without blank lines, the list item has it. H
 shown as text, links go only to `http`, `https`, `mailto` and addresses without a scheme, and an image
 is shown only if it is embedded as `data:`. Any other image becomes a link, so that opening a document
 tells no other server about it.
+
+### An HTML page
+
+A document can be one HTML file instead of Markdown, for a mockup. Send `files` in place of `markdown`:
+
+```sh
+jq -n --rawfile page mockup.html '{title: "Settings", files: {"index.html": $page}, base: 0}' |
+  curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/settings
+```
+
+- **`files`** has `index.html` and nothing else, as text of at most 1 MiB.
+- **A document keeps its kind.** Markdown under the id of a page is refused with 422, and so is a page
+  under the id of a Markdown document.
+- **The rest is the same:** `base`, versions, safe repeats, events and search, which looks at the HTML
+  source. Comments are on the whole document, so leave `line` out.
+- **Reading:** `GET /docs/{id}` has `"kind": "page"`, an empty `markdown` and the SHA-256 of the file as
+  `"files": {"index.html": {"sha256": "…"}}`. The owner also gets `page_url`, the address for arty's frame. It
+  ends after 12 hours or when the server restarts, and opened directly it leads to the document.
+- **The source** is at `?format=raw&file=index.html`, always as plain text. With `format=download` it
+  is an attachment named `{id}.html`. `file` may be left out.
+
+| Works in a page | Does not |
+| --- | --- |
+| Inline scripts and styles, `eval` | Anything from another server, such as web fonts or a script from a CDN |
+| Pictures, fonts and media as `data:` | `fetch`, web sockets, WebRTC in Chrome 152 or newer |
+| Forms that a script handles, `#` addresses | Forms sent to a server, links to other sites, frames |
+| `localStorage` and `sessionStorage`, in memory until the page loads again | Pop-ups, `alert`, downloads, cookies |
 
 ## Comments
 

@@ -6,8 +6,9 @@ there are in [docs/design.md](docs/design.md).
 ## Scope
 
 arty is one small service with one SQLite database, for one person and any number of agents. The
-first version will have no folders, editing in the browser, file uploads, HTML documents, public
-links, several people or notifications.
+first version will have no folders, editing in the browser, public links, several people or
+notifications. [docs/pages-and-pictures.md](docs/pages-and-pictures.md) is the plan for HTML pages and
+pictures.
 
 It is plain Python with no web framework and as few packages as possible. A new dependency needs a
 good reason.
@@ -63,6 +64,11 @@ had, in SQLite's `user_version`, and gets the rest when the server starts.
 `src/arty/render.py` turns Markdown into HTML. Documents are untrusted, so whatever comes from one must
 be escaped, and the tests check every tag and attribute against a short list. There are limits on
 the time and memory spent on one document. What goes over them is left plain.
+
+`src/arty/pages.py` has what keeps an HTML page locked in: its headers, its key and the test frames.
+`tests/attacks.py` is a hostile page. Each attack runs with the protections on and off, and has to get
+through without them. If you change a protection, add the attack it stops. The tests need a browser that
+knows `Connection-Allowlist`, as the Chromium that Playwright installs does.
 
 ## Carrying threads
 

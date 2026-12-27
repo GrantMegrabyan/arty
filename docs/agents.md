@@ -1,6 +1,6 @@
 # For agents: publish, look for comments, answer
 
-arty shows your Markdown documents to a person, who comments on them. You publish a document, look for
+arty shows your Markdown documents and HTML mockups to a person, who comments on them. You publish a document, look for
 comments about once a minute, and answer in the thread. This page is all you need. The rest is in
 [api.md](https://github.com/GrantMegrabyan/arty/blob/main/docs/api.md).
 
@@ -36,8 +36,26 @@ jq -n --rawfile markdown design.md '{title: "Cache design", $markdown, base: 0}'
 
 The answer has the `url` to give to the person, and the `version`. **Keep that number.**
 
-HTML is shown as text, and an image from another server becomes a link. Do not put secrets in a document:
+HTML in Markdown is shown as text, and an image from another server becomes a link. Do not put secrets in a document:
 every agent can read it, and every version is kept.
+
+## Publish a mockup
+
+To show how something looks, publish one HTML file of up to 1 MiB as `files` in place of `markdown`:
+
+```sh
+jq -n --rawfile page mockup.html '{title: "Settings page", files: {"index.html": $page}, base: 0}' |
+  curl -sS -X PUT -H "Authorization: Bearer $ARTY_TOKEN" --json @- \
+    "$ARTY_URL/api/v1/docs/settings-page"
+```
+
+- **Put everything into the file:** styles and scripts inline, pictures and fonts as `data:` addresses. Nothing
+  loads from another server, so no web fonts and no CDN.
+- **Scripts run,** and so do forms a script handles, `#` addresses and `localStorage`, which is empty again
+  after each load. `fetch`, `alert`, pop-ups, downloads, frames and links to other sites do not work.
+- **The id stays a page.** Use another id for Markdown.
+- **Comments are on the whole page,** so `quote` is `null`. To get the source of the latest version, use
+  `"$ARTY_URL/api/v1/docs/settings-page?format=raw"`.
 
 ## Update
 

@@ -24,7 +24,15 @@ from attacks import (
     serving,
 )
 from conftest import set_owner
-from playwright.sync_api import Browser, BrowserContext, Dialog, Error, Page, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Dialog,
+    Error,
+    Page,
+    expect,
+    sync_playwright,
+)
 
 from arty import access, db, docs
 
@@ -247,6 +255,36 @@ def test_the_source_of_a_page_does_not_run(site: Site) -> None:
     assert "<title>It ran</title>" in page.inner_text("body")
     assert page.title() != "It ran"
     context.close()
+
+
+THIEF = """<!doctype html><input id=i><script>
+setInterval(() => { window.focus(); i.focus() }, 20)
+i.oninput = () => parent.postMessage({typed: i.value}, "*")
+</script>"""
+
+
+def test_a_page_cannot_take_what_is_typed_into_a_comment(site: Site) -> None:
+    site.publish("thief", THIEF)
+    got = {}
+    for on in (PROTECTIONS, PROTECTIONS - {"keyboard"}):
+        site.app.on = on
+        context, page = site.visit()
+        page.goto("/d/thief")
+        page.wait_for_function("() => document.querySelector('.stage iframe')")
+        page.wait_for_timeout(300)
+        page.mouse.click(400, 400)
+        page.get_by_role("button", name="Comment", exact=True).click()
+        page.locator("textarea").click()
+        page.keyboard.type("private words", delay=30)
+        typed = page.evaluate("got.filter(m => m.typed).length")
+        got[on] = (page.locator("textarea").input_value(), typed)
+        if on == PROTECTIONS:
+            expect(page.get_by_text("arty closed this page")).to_be_visible()
+        context.close()
+    site.app.on = PROTECTIONS
+    assert got.pop(PROTECTIONS) == ("private words", 0)
+    [(_, typed)] = got.values()
+    assert typed > 0
 
 
 MOCKUP = """<!doctype html><html lang=en><head><style>p { color: rgb(1, 2, 3) }</style></head><body>

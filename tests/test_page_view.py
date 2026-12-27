@@ -137,6 +137,23 @@ def test_comments_open_over_the_page(mockup: Page, server: Server, width: int) -
     assert mockup.evaluate("kept === document.querySelector('.stage iframe') && kept.isConnected")
 
 
+def test_the_page_can_be_used_again_after_a_comment(mockup: Page, server: Server) -> None:  # noqa: F811
+    publish(server.agent, "<!doctype html><input autofocus style='width: 100%'>", 1)
+    mockup.set_viewport_size({"width": 1360, "height": 800})
+    mockup.goto("/d/mockup")
+    field = mockup.frame_locator(".stage iframe").locator("input")
+    field.fill("Before")
+    mockup.get_by_role("button", name="Comment", exact=True).click()
+    mockup.locator("textarea").fill("A comment")
+    mockup.locator(".panel .conversation").click()
+    mockup.locator("textarea").press("End")
+    for _ in range(2):
+        mockup.mouse.click(300, 55)
+    mockup.keyboard.type(" and after")
+    expect(field).to_have_value("Before and after")
+    expect(mockup.locator("textarea")).to_have_value("A comment")
+
+
 @WIDTHS
 def test_full_screen_keeps_the_bar(mockup: Page, width: int) -> None:
     mockup.set_viewport_size({"width": width, "height": 800})

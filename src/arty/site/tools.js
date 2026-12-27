@@ -140,5 +140,7 @@ export function tools(doc, change, remove) {
         }
     })
     main.append(help, status)
-    return el("div", "tools", view, markdown, address, more, extra)
+    const controls = el("div", "tools", view, markdown, address, more, extra)
+    if (page) extra.prepend(address)
+    return controls
 }

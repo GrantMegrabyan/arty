@@ -199,11 +199,38 @@ export async function reader(id) {
             icon(full, on ? "window" : "full", on ? "Leave full screen" : "Full screen")
         })
         title.after(caution)
+        const navigation = el("div", "head", el("strong", "", "Comments"), prev, next, toggle)
         bar.append(comments, full)
         panel.hidden = true
-        panel.append(drafts, end, sheet)
-        if (old) panel.prepend(el("p", "notice", "Older version · Read only. ", latest))
+        panel.append(navigation, drafts, end, el("p", "empty", "No open comments."), sheet)
+        if (old) caution.append(el("span", "older", "Older version · Read only. ", latest))
         main.append(stage, panel)
+        // A page can take the focus, and with it what someone types into a comment. While they
+        // are in the panel the frame is inert, so no click or key of theirs can lead into it.
+        // If it has the focus even so, the page took it, and arty closes the page.
+        let field
+        const guard = () => {
+            // Firefox names the body, not the frame. In another window or tab, nothing has the focus.
+            if (!stage.inert || !document.hasFocus() || panel.contains(document.activeElement)) return
+            stage.replaceChildren(el("div", "ask", el("h2", "", "arty closed this page"),
+                el("p", "", "It took the keyboard while you were in the comments. Check what you wrote."),
+                button("Show it again", () => {
+                    load().catch(e => { error.textContent = e.message })
+                }, "primary")))
+            setTimeout(() => field?.focus({preventScroll:true}))
+        }
+        document.addEventListener("focusin", e => {
+            if (stage.contains(e.target)) return guard()
+            stage.inert = panel.contains(e.target)
+            if (stage.inert) field = e.target
+        })
+        window.addEventListener("blur", () => {
+            guard()
+            setTimeout(guard)
+        })
+        document.addEventListener("pointerdown", e => {
+            if (!panel.contains(e.target)) stage.inert = false
+        }, true)
         const load = async () => {
             // The key in the address ends after some hours, so take a new one.
             const fresh = await api(path + "?html=comments&version=" + doc.version)
@@ -226,6 +253,7 @@ export async function reader(id) {
         if (!shown && !sheet.hidden) close()
         if (busy) return
         panel.hidden = !shown
+        if (!shown) stage.inert = false
         panel.showing(shown)
     }
 
