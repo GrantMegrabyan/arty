@@ -4,7 +4,7 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
-## Unreleased
+## 0.9.0
 
 The database changes. The upgrade does that by itself and leaves the old one beside it as
 `arty.db.before-7`. To go back to 0.8.0, [restore that copy](README.md#restore).
@@ -18,6 +18,9 @@ The database changes. The upgrade does that by itself and leaves the old one bes
 - `written_on` has the new fields `file`, `place`, `x` and `y`, also in the feed. Agents can send them to start a thread.
   They are `null` in every comment that is not on a file.
 - arty closes a page that sends it more than 500 messages in a second.
+- The tests ran the new comments in Chromium 161. The new attacks and the tests of their view also ran in Chrome 158
+  and Firefox 162, without the swipe in Firefox. There one attack got through: arty did not close a page for a flood
+  of large messages. Nothing was tried in Safari or on a real phone.
 
 ## 0.8.0
 
