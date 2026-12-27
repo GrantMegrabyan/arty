@@ -77,13 +77,14 @@ quote and the points have to be kept, and no column was free for them.
 
 In each new version arty looks for the words:
 
-1. The block of the old version has a partner in the new one: the same text, the similar one from above, or a
-   similar one between the same two neighbours.
-2. Inside that partner a comparison word by word says which words stayed. All selected words must be among them, in one
+1. The block of the old version may have a partner in the new one: the same text, or the similar one from above. Inside
+   that partner a comparison word by word says which words stayed. All selected words must be among them, in one
    piece. Selections over several blocks need all their blocks, still one after the other.
+2. Otherwise it compares everything between the nearest two blocks that did not change, if at least 60% of the words there
+   stayed. Paragraph breaks do not count, so a paragraph may be parted or joined with the next.
 3. If that finds nothing, the words may have moved. They count as found if they and the unchanged words around them
-   have at least 20 characters, and that text is in the old and in the new version exactly once. Here the ends of blocks do
-   not count, so words that a new paragraph break parts are found too.
+   have at least 20 characters, and that text is in the old and in the new version exactly once. Paragraph breaks do not count
+   here either.
 
 - **A wrong highlight is worse than none.** If the text occurs more or less often than before and the words around it do not
   settle which one is meant, arty shows the thread as changed.

@@ -159,6 +159,21 @@ def test_spaces_in_code(walk: Page, server: Server, language: str, last: str) ->
     assert walk.evaluate(exact) == [chosen]
 
 
+def test_indentation_after_a_paragraph(walk: Page, server: Server) -> None:  # noqa: F811
+    code = "Intro here.\n\n```\n\n    return path\n    more\n```\n\nLast one."
+    assert server.agent.publish("code", code)[0] == 201
+    walk.goto("/d/code")
+    for first, last, quote in [
+        ("here", "return", "here.\n    return"),
+        ("Intro", "Last", "Intro here.\n    return path\n    more\nLast"),
+    ]:
+        write(walk, "Why?", first, last)
+        assert walk.locator("aside blockquote").text_content() == quote
+        ranges = "[...CSS.highlights.get('comment-active')].map(r => r.toString()).join('\\n')"
+        assert walk.evaluate(ranges) == quote
+        close(walk)
+
+
 def test_the_second_of_the_same_words(walk: Page) -> None:
     paragraph = walk.locator("article p").first
     x, y = paragraph.evaluate("""p => {

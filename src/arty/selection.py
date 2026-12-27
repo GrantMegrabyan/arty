@@ -89,11 +89,11 @@ class Text:
         words = self.words(span)
         if words is None:
             return None
-        first, last = self.tokens[words[0]], self.tokens[words[1] - 1]
-        a, b = self.blocks[first.block].line, self.blocks[last.block].line
+        first, last = self.tokens[words[0]].block, self.tokens[words[1] - 1].block
+        a, b = self.blocks[first], self.blocks[last]
         return Span(
-            span.start if a == span.start.line else Point(a, first.start),
-            span.end if b == span.end.line else Point(b, last.end),
+            span.start if a.line == span.start.line else Point(a.line, lines_of(a.text)[0]),
+            span.end if b.line == span.end.line else Point(b.line, lines_of(b.text)[1]),
         )
 
     def quote(self, span: Span) -> str:
@@ -101,9 +101,9 @@ class Text:
         parts = []
         for i in range(a, b + 1):
             text = self.blocks[i].text
-            part = text[span.start.offset if i == a else 0 : span.end.offset if i == b else None]
-            part = part if i == a else part.lstrip()
-            parts.append(part if i == b else part.rstrip())
+            start, end = lines_of(text)
+            start = span.start.offset if i == a else start
+            parts.append(text[start : span.end.offset if i == b else end])
         return "\n".join(parts)
 
     def around(self, span: Span) -> tuple[str, str]:
@@ -113,6 +113,14 @@ class Text:
             re.sub(r"\s+", " ", before.lstrip())[-CONTEXT:],
             re.sub(r"\s+", " ", after.rstrip())[:CONTEXT],
         )
+
+
+def lines_of(text: str) -> tuple[int, int]:
+    """Where the text starts and ends without empty lines there. Code keeps its indentation."""
+    lead = text[: len(text) - len(text.lstrip())]
+    kept = len(text.rstrip())
+    line_break = text.find("\n", kept)
+    return lead.rfind("\n") + 1, line_break if line_break >= 0 else len(text)
 
 
 def check(text: Text, span: Span, quote: str) -> Span:
@@ -139,11 +147,13 @@ class Comparison:
 
     def __init__(self, old: Text, new: Text, edits: Mapping[int, int]) -> None:
         self.old, self.new = old, new
+        exact = pair(*([squeeze(block.text) for block in text.blocks] for text in (old, new)))
+        self.fixed = sorted(exact.items())
         self.pairs = {
             old.index[line]: new.index[now]
             for line, now in edits.items()
             if line in old.index and now in new.index
-        } | pair(*([squeeze(block.text) for block in text.blocks] for text in (old, new)))
+        } | exact
         # One character for each word, so that the search and the comparison are those of strings.
         codes: dict[str, str] = {}
         self.before, self.after = (
@@ -156,15 +166,16 @@ class Comparison:
             for text in (old, new)
         ]
         self.flat = [text.replace(codes[BORDER], "") for text in (self.before, self.after)]
-        self.matches: dict[tuple[int, int, int, int], Sequence[tuple[int, int, int]]] = {}
+        self.matches: dict[tuple[str, str], Sequence[tuple[int, int, int]]] = {}
 
     def follow(self, span: Span) -> Span | None:
         words = self.old.words(span)
         if words is None:
             return None
         first, last = words
-        at = self.in_place(first, last)
-        found = self.elsewhere(first, last) if at is None else (at, at + last - 1 - first)
+        found = (
+            self.in_place(first, last) or self.nearby(first, last) or self.elsewhere(first, last)
+        )
         if found is None:
             return None
         was, now = self.old.tokens[first], self.new.tokens[found[0]]
@@ -184,88 +195,124 @@ class Comparison:
             Point(self.new.blocks[now_last.block].line, now_last.end + end),
         )
 
-    def in_place(self, first: int, last: int) -> int | None:
-        """Where the words are in the blocks that their own blocks have become."""
+    def in_place(self, first: int, last: int) -> tuple[int, int] | None:
+        """The first and last word in the blocks that their own blocks have become."""
         a, b = self.old.tokens[first].block, self.old.tokens[last - 1].block
-        to = [self.partner(i) for i in range(a, b + 1)]
+        to = [self.pairs.get(i) for i in range(a, b + 1)]
         c, d = to[0], to[-1]
         if c is None or d is None or to != list(range(c, d + 1)):
             return None
         old = self.old.borders[a], self.old.borders[b + 1] + 1
         new = self.new.borders[c], self.new.borders[d + 1] + 1
-        if self.before[slice(*old)] == self.after[slice(*new)]:
-            at = new[0] + first - old[0]
+        block = self.before[slice(*old)]
+        if block == self.after[slice(*new)] and not (
+            once(self.before, block) and once(self.after, block)
+        ):
             whole = (0, len(self.before)), (0, len(self.after))
-            block = self.before[slice(*old)]
-            if once(self.before, block) and once(self.after, block):
-                return at
-            return at if self.agree(first, last, at, *whole) else None
-        for i, j, size in self.compare(old, new):
-            if i <= first and last <= i + size:
-                at = j + first - i
-                return at if self.agree(first, last, at, old, new) else None
+            at = new[0] + first - old[0]
+            same = agree(self.before, self.after, first, last, at, *whole)
+        else:
+            found = self.align(self.before, self.after, first, last, old, new)
+            at, same = found or 0, found is not None
+        return (at, at + last - 1 - first) if same else None
+
+    def nearby(self, first: int, last: int) -> tuple[int, int] | None:
+        """The same between the nearest blocks that did not change, whatever the paragraphs are."""
+        a, b = self.old.tokens[first].block, self.old.tokens[last - 1].block
+        before = bisect_left(self.fixed, (a, -1)) - 1
+        after = bisect_left(self.fixed, (b + 1, -1))
+        start = self.fixed[before] if before >= 0 else (-1, -1)
+        ends = len(self.old.blocks), len(self.new.blocks)
+        end = self.fixed[after] if after < len(self.fixed) else ends
+        if start[1] >= end[1]:
+            return None
+        old, new = (
+            (
+                bisect_left(inside, text.borders[i + 1]),
+                bisect_left(inside, text.borders[j]),
+            )
+            for inside, text, i, j in zip(
+                self.inside, (self.old, self.new), start, end, strict=True
+            )
+        )
+        flat = self.flat
+        same = sum(size for _, _, size in self.compare(flat[0][slice(*old)], flat[1][slice(*new)]))
+        if 2 * same < SIMILAR * (old[1] - old[0] + new[1] - new[0]):
+            return None
+        first, last = self.without_borders(first, last)
+        at = self.align(flat[0], flat[1], first, last, old, new)
+        return None if at is None else self.with_borders(at, last - first)
+
+    def without_borders(self, first: int, last: int) -> tuple[int, int]:
+        inside = self.inside[0]
+        return bisect_left(inside, first), bisect_left(inside, last - 1) + 1
+
+    def with_borders(self, at: int, size: int) -> tuple[int, int]:
+        return self.inside[1][at], self.inside[1][at + size - 1]
+
+    def align(
+        self,
+        before: str,
+        after: str,
+        first: int,
+        last: int,
+        old: tuple[int, int],
+        new: tuple[int, int],
+    ) -> int | None:
+        """Where a comparison of the two parts, word by word, has all of the words in one piece."""
+        for i, j, size in self.compare(before[slice(*old)], after[slice(*new)]):
+            if old[0] + i <= first and last <= old[0] + i + size:
+                at = new[0] + j + first - old[0] - i
+                if before[slice(*old)] == after[slice(*new)]:
+                    return at
+                return at if agree(before, after, first, last, at, old, new) else None
         return None
 
-    def partner(self, i: int) -> int | None:
-        """The block that this one has become. Without a known one, a similar one in its place."""
-        if i in self.pairs:
-            return self.pairs[i]
-        back = self.pairs.get(i - 1) if i else -1
-        on = self.pairs.get(i + 1) if i + 1 < len(self.old.blocks) else len(self.new.blocks)
-        if back is None or on is None or on != back + 2:
-            return None
-        found = back + 1
-        old = self.old.borders[i] + 1, self.old.borders[i + 1]
-        new = self.new.borders[found] + 1, self.new.borders[found + 1]
-        same = sum(size for _, _, size in self.compare(old, new))
-        both = old[1] - old[0] + new[1] - new[0]
-        return found if 2 * same >= SIMILAR * both else None
-
-    def compare(self, old: tuple[int, int], new: tuple[int, int]) -> Sequence[tuple[int, int, int]]:
-        if (old[1] - old[0]) * (new[1] - new[0]) > MAX_COMPARED:
+    def compare(self, old: str, new: str) -> Sequence[tuple[int, int, int]]:
+        if old == new:
+            return [(0, 0, len(old))]
+        if len(old) * len(new) > MAX_COMPARED:
             return ()
-        key = (*old, *new)
-        if key not in self.matches:
-            matcher = SequenceMatcher(
-                None, self.before[slice(*old)], self.after[slice(*new)], False
-            )
-            self.matches[key] = [
-                (old[0] + i, new[0] + j, size) for i, j, size in matcher.get_matching_blocks()
-            ]
-        return self.matches[key]
-
-    def agree(
-        self, first: int, last: int, at: int, old: tuple[int, int], new: tuple[int, int]
-    ) -> bool:
-        """Whether both sides have these words equally often, and this is the same one of them."""
-        back, on = reach(self.before, self.after, first, last, at, old, new)
-        words = self.before[first - back : last + on]
-        was = list(places(self.before, words, *old))
-        now = list(places(self.after, words, *new))
-        if len(was) != len(now) or len(was) > MAX_PLACES:
-            return False
-        return was.index(first - back) == now.index(at - back)
+        if (old, new) not in self.matches:
+            matcher = SequenceMatcher(None, old, new, False)
+            self.matches[old, new] = matcher.get_matching_blocks()
+        return self.matches[old, new]
 
     def elsewhere(self, first: int, last: int) -> tuple[int, int] | None:
         """The first and last word where they have moved, if enough text around them came along."""
         before, after = self.flat
-        inside, now_inside = self.inside
-        first, last = bisect_left(inside, first), bisect_left(inside, last - 1) + 1
+        first, last = self.without_borders(first, last)
         candidates = list(places(after, before[first:last]))
         if len(candidates) > MAX_PLACES:
             return None
         found = []
         for at in candidates:
             back, on = reach(before, after, first, last, at, (0, len(before)), (0, len(after)))
-            known = [len(self.old.tokens[i].word) for i in inside[first - back : last + on]]
+            known = [len(self.old.tokens[i].word) for i in self.inside[0][first - back : last + on]]
             if sum(known) + len(known) - 1 < SURE:
                 continue
             words = before[first - back : last + on]
             if once(before, words) and once(after, words):
                 found.append(at)
-        if len(found) != 1:
-            return None
-        return now_inside[found[0]], now_inside[found[0] + last - 1 - first]
+        return self.with_borders(found[0], last - first) if len(found) == 1 else None
+
+
+def agree(
+    before: str,
+    after: str,
+    first: int,
+    last: int,
+    at: int,
+    old: tuple[int, int],
+    new: tuple[int, int],
+) -> bool:
+    """Whether both sides have these words equally often, and this is the same one of them."""
+    back, on = reach(before, after, first, last, at, old, new)
+    words = before[first - back : last + on]
+    was, now = list(places(before, words, *old)), list(places(after, words, *new))
+    if len(was) != len(now) or len(was) > MAX_PLACES:
+        return False
+    return was.index(first - back) == now.index(at - back)
 
 
 def reach(

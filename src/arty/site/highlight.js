@@ -29,6 +29,13 @@ export function pointOf(block, node, offset) {
     return {line: Number(block.dataset.line), offset: characters(before + node.data.slice(0, offset))}
 }
 
+// The ends of a block without its empty lines, as the server has them. Code keeps its indentation.
+const startOf = text => text.slice(0, text.length - text.trimStart().length).lastIndexOf("\n") + 1
+function endOf(text) {
+    const at = text.indexOf("\n", text.trimEnd().length)
+    return at < 0 ? text.length : at
+}
+
 // The words between two points, as one part for each block. Null if the document has no such place.
 export function findWords(blocks, {start, end}) {
     const parts = []
@@ -36,8 +43,8 @@ export function findWords(blocks, {start, end}) {
         if (line < start.line || line > end.line) continue
         const nodes = textNodes(block)
         const text = nodes.map(node => node.data).join("")
-        const from = line === start.line ? units(text, start.offset) : text.length - text.trimStart().length
-        const to = line === end.line ? units(text, end.offset) : text.trimEnd().length
+        const from = line === start.line ? units(text, start.offset) : startOf(text)
+        const to = line === end.line ? units(text, end.offset) : endOf(text)
         if (from >= to) continue
         const range = document.createRange(), first = document.createRange()
         let at = 0, started = false

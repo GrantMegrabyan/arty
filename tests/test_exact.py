@@ -122,6 +122,7 @@ def test_the_exact_words_and_their_place(agent: Api, owner: Api) -> None:
         ("West", "Twelve", "West\nTwelve"),
         ("birds():\n    return", "", "birds():\n    return"),
         ("silent", "Start", "silent. The river wakes late.\nStart"),
+        ("Twelve", "return", "Twelve\ndef birds():\n    return"),
         ("The river", "paragraph.", None),
     ],
 )
@@ -346,6 +347,26 @@ def test_a_paragraph_that_is_parted_or_joined(agent: Api, join: bool) -> None:
         assert follow(agent, parts, PARTED, "runs", "sea") == {"line": 1, "offset": 10}
     else:
         assert follow(agent, PARTED, parts, WHOLE) == {"line": 1, "offset": 10}
+
+
+SHORT = "Red fox jumps."
+
+
+@pytest.mark.parametrize("around", ["", "A a.\n\n{}\n\nB b."])
+@pytest.mark.parametrize("parts", ["Red fox\n\njumps.", "Red\n\nfox\n\njumps."])
+def test_a_short_paragraph_that_is_parted_or_joined(agent: Api, around: str, parts: str) -> None:
+    parted, joined = ((around or "{}").format(text) for text in (parts, SHORT))
+    assert follow(agent, joined, parted, "fox jumps") is not None
+    agent.publish("a", "Else.", 2)
+    [thread] = agent("GET", "/docs/a")[1]["threads"]
+    assert words_now(agent, thread["id"]) is None
+    for n, text in enumerate((joined, parted, joined), 3):
+        agent.publish("a", text, n)
+        assert (words_now(agent, thread["id"]) or "").split() == ["fox", "jumps"]
+
+
+def test_a_selection_over_paragraphs_that_are_joined(agent: Api) -> None:
+    assert follow(agent, "Red fox\n\njumps.", SHORT, "fox", "jumps") == {"line": 1, "offset": 4}
 
 
 def test_words_that_are_there_very_often(agent: Api) -> None:
