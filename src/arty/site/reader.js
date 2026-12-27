@@ -1,6 +1,6 @@
 import {copyText, icon, tools} from "./tools.js"
 import {holds, pageFrame} from "./page.js"
-import {pictureAddress, pictureSet} from "./pictures.js"
+import {pictureFolder, pictureSet} from "./pictures.js"
 import {main, params, el, link, button, author, date, api, alertBox, run, watch, reconcile} from "./app.js"
 
 // Only the renderer's HTML fields pass through here. Parse in an inert template,
@@ -124,7 +124,7 @@ export async function reader(id) {
             })
         }
     }, "danger")
-    const article = addCopyButtons(markdown(doc.html, true, pictureAddress(doc, "")))
+    const article = addCopyButtons(markdown(doc.html, true, pictureFolder(doc)))
     const blocks = new Map([...article.querySelectorAll("[data-line]")].map(b =>
         [Number(b.dataset.line), b]))
     const gutter = el("div", "gutter")

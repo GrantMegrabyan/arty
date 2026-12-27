@@ -162,7 +162,7 @@ def read_pictures(owner: Api) -> None:
         for name, file in doc["files"].items():
             source = owner("GET", f"/docs/{doc_id}?format=raw&file={name}")[1]
             assert sha256(source).hexdigest() == file["sha256"]
-        assert ('src="/picture/report/1/before.gif"' in doc["html"]) == (doc_id == "report")
+        assert ('src="/picture/report/1/' in doc["html"]) == (doc_id == "report")
 
 
 def test_the_sample_unit_starts_arty() -> None:

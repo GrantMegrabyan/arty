@@ -1,8 +1,11 @@
 import {el, link, button} from "./app.js"
 import {icon} from "./tools.js"
 
-export function pictureAddress(doc, name) {
-    return "/picture/" + doc.id + "/" + doc.version + "/" + name
+export function pictureFolder(doc) {
+    return "/picture/" + doc.id + "/" + doc.version + "/"
+}
+function pictureAddress(doc, name) {
+    return pictureFolder(doc) + doc.files[name].sha256 + "/" + name
 }
 
 // A picture set: a grid of all, and an enlarged view of one or two.
@@ -106,7 +109,7 @@ export function pictureSet(doc) {
         count.textContent = shown + 1 + " of " + names.length
         pair.ariaPressed = String(beside !== null)
         save.href = "/api/v1/docs/" + doc.id + "?version=" + doc.version +
-            "&format=download&file=" + names[shown]
+            "&format=download&file=" + names[shown] + "&sha256=" + doc.files[names[shown]].sha256
         left.figure.hidden = beside === null
         if (beside) display(left, pinned, beside.alt, "Fixed")
         else left.frame.replaceChildren()

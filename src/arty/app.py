@@ -275,9 +275,9 @@ def read_doc(call: Call) -> Answer:
     if output != "json":
         raise bad_request("format must be json, raw or download.")
     if html == "1":
-        id_and_version = doc["id"], doc["version"]
         pictures = {
-            name: pages.picture_address(*id_and_version, name) for name in doc.get("files", {})
+            name: pages.picture_address(doc["id"], doc["version"], file["sha256"], name)
+            for name, file in doc.get("files", {}).items()
         }
         doc["html"] = render(doc["markdown"], pictures=pictures)
     elif html == "comments":
@@ -296,7 +296,7 @@ def read_file(call: Call, version: int, output: str, kind_of_doc: str) -> Answer
     if "file" not in call.query and kind_of_doc == "pictures":
         raise bad_request("Say which picture with file, such as file=before.png.")
     doc_id, name = call.path["id"], call.query.get("file", files.INDEX)
-    data = docs.read_file(call.db, doc_id, version, name)
+    data = docs.read_file(call.db, doc_id, version, name, call.query.get("sha256"))
     if data is None:
         raise access.not_found("file")
     kind = files.type_of(name)
@@ -512,10 +512,10 @@ def page(environ: "WSGIEnvironment", database: Path, base_url: str, keys: pages.
 
 def picture(environ: "WSGIEnvironment", database: Path, base_url: str) -> Answer:
     """A picture for arty's own page, which sends the owner's cookie, so no key is needed."""
-    found = re.fullmatch("/picture/([^/]+)/([0-9]{1,18})/(.+)", environ["PATH_INFO"])
-    if found is None or not docs.valid_id(found[1]) or not files.is_picture(found[3]):
+    found = re.fullmatch("/picture/([^/]+)/([0-9]{1,18})/([0-9a-f]{64})/(.+)", environ["PATH_INFO"])
+    if found is None or not docs.valid_id(found[1]) or not files.is_picture(found[4]):
         raise access.not_found("picture")
-    doc_id, version, name = found[1], int(found[2]), found[3]
+    doc_id, version, file_hash, name = found[1], int(found[2]), found[3], found[4]
     opened = environ.get("HTTP_SEC_FETCH_DEST")
     if opened == "document":
         address = f"{base_url}/d/{doc_id}?version={version}"
@@ -526,7 +526,7 @@ def picture(environ: "WSGIEnvironment", database: Path, base_url: str) -> Answer
         raise Refused(HTTPStatus.FORBIDDEN, "forbidden", "A picture is shown only inside arty.")
     with closing(db.connect(database)) as connection:
         access.admit(connection, environ, Who.OWNER, base_url)
-        data = docs.read_file(connection, doc_id, version, name)
+        data = docs.read_file(connection, doc_id, version, name, file_hash)
     if data is None:
         raise access.not_found("picture")
     headers = pages.picture_headers(kind.media)

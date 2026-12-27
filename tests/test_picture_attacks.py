@@ -5,11 +5,11 @@ from contextlib import closing
 from typing import Any
 
 import pytest
-from attacks import PICTURES, PROTECTIONS, SECRET, hostile_picture, other_site, serving
+from attacks import PICTURES, PROTECTIONS, SECRET, SHOWN, hostile_picture, other_site, serving
 from playwright.sync_api import Page
 from test_attacks import Site, browser, site  # noqa: F401
 
-from arty import access, db, docs
+from arty import access, db, docs, files
 
 HELD_FOR = 1.5
 ALL = "use policy allowlist"
@@ -105,7 +105,7 @@ def test_a_picture_opened_directly(site: Site, new_tab: bool) -> None:  # noqa: 
         first.goto("/health")
         pages = []
         for file in names:
-            url = f"/picture/{doc_id}/1/{file}"
+            url = f"/picture/{doc_id}/1/{files.digest(sent[file])}/{file}"
             if new_tab:
                 with context.expect_page() as made:
                     first.evaluate("url => { open(url) }", url)
@@ -126,7 +126,7 @@ def test_a_picture_opened_directly(site: Site, new_tab: bool) -> None:  # noqa: 
         if off != ALL:
             document = f"{site.base}/d/{doc_id}?version=1"
             for file, page in zip(names, pages, strict=True):
-                own = f"{site.base}/picture/{doc_id}/1/{file}"
+                own = f"{site.base}/picture/{doc_id}/1/{files.digest(sent[file])}/{file}"
                 assert page.url == (document if leads_to_document else own)
         for page in pages:
             page.close()
@@ -148,7 +148,7 @@ def test_false_content_under_a_harmless_ending(site: Site, name: str) -> None:  
     doc_id = "false-" + name.replace(".", "-")
     data = HTML if "html" in name else hostile_picture("read a document", "localhost:1")
     publish(site, doc_id, None, {name: data})
-    url = f"/picture/{doc_id}/1/{name}"
+    url = f"/picture/{doc_id}/1/{files.digest(data)}/{name}"
     got = {}
     for off in ("", "use policy allowlist", "use type", "use policy allowlist type"):
         site.app.on = PROTECTIONS - set(off.split())
@@ -164,7 +164,7 @@ def test_false_content_under_a_harmless_ending(site: Site, name: str) -> None:  
 
 def test_another_site_cannot_show_a_picture(site: Site) -> None:  # noqa: F811
     """Another port of the same host counts as the same site, so the cookie is sent there."""
-    url = f"{site.base}/picture/shown/1/secret.svg"
+    url = f"{site.base}{SHOWN}"
     got: dict[frozenset[str], Any] = {}
     context, page = site.visit()
     with serving(lambda _: other_site) as (base, _):

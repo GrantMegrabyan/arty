@@ -141,11 +141,14 @@ def hashes_of(doc: dict[str, Any]) -> dict[str, str]:
     return {name: file["sha256"] for name, file in doc["files"].items()}
 
 
-def read_file(db: sqlite3.Connection, doc_id: str, version: int, name: str) -> bytes | None:
+def read_file(
+    db: sqlite3.Connection, doc_id: str, version: int, name: str, file_hash: str | None = None
+) -> bytes | None:
+    """With a hash, only the file that has it."""
     row = db.execute(
         "SELECT data FROM version_files JOIN files USING (hash)"
-        " WHERE doc_id = ? AND n = ? AND name = ?",
-        (doc_id, version, name),
+        " WHERE doc_id = ? AND n = ? AND name = ? AND hash = coalesce(?, hash)",
+        (doc_id, version, name, file_hash),
     ).fetchone()
     return bytes(row[0]) if row else None
 

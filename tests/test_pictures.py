@@ -36,6 +36,11 @@ def get(
     return int(started[0][:3]), body, dict(started[1])
 
 
+def at(data: bytes | str, name: str, doc: str = "set", version: int = 1) -> str:
+    data = data.encode() if isinstance(data, str) else data
+    return f"/picture/{doc}/{version}/{files.digest(data)}/{name}"
+
+
 def signed_in(cookie: str) -> dict[str, str]:
     return {"HTTP_COOKIE": f"{access.COOKIE}={cookie}"}
 
@@ -68,7 +73,7 @@ def test_pictures_beside_markdown(client: Client, agent: Api, owner: Api) -> Non
     thread = owner("POST", "/docs/set/threads", comment)[1]["id"]
     doc = owner("GET", "/docs/set?html=1")[1]
     assert (doc["kind"], doc["markdown"], list(doc["files"])) == ("markdown", TEXT, ["before.png"])
-    assert '<img src="/picture/set/1/before.png" alt="Before">' in doc["html"]
+    assert f'<img src="{at(PNG, "before.png")}" alt="Before">' in doc["html"]
     assert '<a href="https://example.org/before.png" rel="noopener noreferrer">' in doc["html"]
     assert client.rows("SELECT search_bytes FROM docs") == [(0,)]
     assert put(agent, {"before.png": named(agent, GIF)}, 1, markdown=TEXT)[1]["threads"] == {
@@ -136,7 +141,7 @@ def test_each_kind_stays_what_it_is(client: Client, agent: Api) -> None:
 
 def test_a_picture_is_for_the_owner_in_an_image(client: Client, agent: Api, cookie: str) -> None:
     put(agent, {"a.png": named(agent, PNG)})
-    status, body, headers = get(client, "/picture/set/1/a.png", **signed_in(cookie))
+    status, body, headers = get(client, at(PNG, "a.png"), **signed_in(cookie))
     assert (status, body, headers["Content-Type"]) == (200, PNG, "image/png")
     assert headers["Cross-Origin-Resource-Policy"] == "same-origin"
     assert headers["X-Content-Type-Options"] == "nosniff"
@@ -154,7 +159,7 @@ def test_no_other_use(
     client: Client, agent: Api, cookie: str, ending: str, dest: str | None
 ) -> None:
     put(agent, {f"a.{ending}": named(agent, SVG.encode())})
-    path = f"/picture/set/1/a.{ending}"
+    path = at(SVG, f"a.{ending}")
     assert get(client, path, **signed_in(cookie))[0] == 200
     status, body, headers = get(client, path, dest, **signed_in(cookie))
     assert (status, headers["Content-Type"], b"svg" in body) == (403, "application/json", False)
@@ -164,7 +169,7 @@ def test_no_other_use(
 
 def test_saving_a_picture_from_the_menu(client: Client, agent: Api, cookie: str) -> None:
     put(agent, {"a/b.svg": SVG})
-    path = "/picture/set/1/a/b.svg"
+    path = at(SVG, "a/b.svg")
     status, body, headers = get(client, path, "empty", **signed_in(cookie))
     assert (status, body) == (200, SVG.encode())
     assert headers["Content-Type"] == "application/octet-stream"
@@ -177,7 +182,7 @@ def test_nobody_else_reads_a_picture(
     client: Client, agent: Api, owner: Api, token: str, cookie: str
 ) -> None:
     put(agent, {"a.png": named(agent, PNG)})
-    path = "/picture/set/1/a.png"
+    path = at(PNG, "a.png")
     for given in ({}, signed_in("wrong"), {"HTTP_AUTHORIZATION": "Bearer wrong"}):
         status, body, _ = get(client, path, **given)
         assert status == 401 and PNG not in body
@@ -195,14 +200,31 @@ def test_nobody_else_reads_a_picture(
 @pytest.mark.parametrize(
     "path",
     [
-        *("", "set", "set/1", "set/1/", "set/2/a.png", "set/x/a.png", "set/1/b.png", "no/1/a.png"),
-        *("set/1/../a.png", "SET/1/a.png", "set/1/a.css", "/evil.example.com/1/a.png"),
-        "set/" + "9" * 30 + "/a.png",
+        *("", "set", "set/1", "set/1/HASH", "set/1/HASH/", "set/2/HASH/a.png", "set/x/HASH/a.png"),
+        *("set/1/HASH/b.png", "no/1/HASH/a.png", "set/1/HASH/../a.png", "SET/1/HASH/a.png"),
+        *("set/1/HASH/a.css", "/evil.example.com/1/HASH/a.png", "set/1/a.png", "set/1/x/a.png"),
+        *("set/1/" + "0" * 64 + "/a.png", "set/" + "9" * 30 + "/HASH/a.png"),
     ],
 )
 def test_an_address_of_no_picture(client: Client, agent: Api, cookie: str, path: str) -> None:
     put(agent, {"a.png": named(agent, PNG)})
+    path = path.replace("HASH", files.digest(PNG))
     assert get(client, f"/picture/{path}", **signed_in(cookie))[0] == 404
+
+
+def test_an_id_used_again_does_not_show_its_new_pictures_as_the_old_ones(
+    client: Client, agent: Api, owner: Api, cookie: str
+) -> None:
+    put(agent, {"a.png": named(agent, PNG)})
+    old, saved = at(PNG, "a.png"), "/docs/set?version=1&format=download&file=a.png&sha256="
+    assert owner("GET", saved + files.digest(PNG)) == (200, PNG)
+    assert owner("DELETE", "/docs/set")[0] == 204
+    put(agent, {"a.png": named(agent, GIF)})
+    for dest in ("image", "empty"):
+        assert get(client, old, dest, **signed_in(cookie))[0] == 404
+    assert owner("GET", saved + files.digest(PNG))[0] == 404
+    assert owner("GET", saved + files.digest(GIF)) == (200, GIF)
+    assert get(client, at(GIF, "a.png"), **signed_in(cookie))[1] == GIF
 
 
 def test_a_set_has_no_source(agent: Api) -> None:
@@ -228,7 +250,7 @@ def test_dropping_the_pictures_of_an_old_version(
     for _ in range(2):
         assert owner("DELETE", "/docs/set/versions/1/files")[0] == 204
     assert client.rows("SELECT data FROM files") == [(GIF,)]
-    assert get(client, "/picture/set/1/before.png", **signed_in(cookie))[0] == 404
+    assert get(client, at(PNG, "before.png"), **signed_in(cookie))[0] == 404
     doc = owner("GET", "/docs/set?version=1&html=1")[1]
     assert (doc["files"], "<img" in doc["html"], len(doc["threads"])) == ({}, False, 1)
     dropped = [e for e in owner("GET", "/events")[1]["events"] if e["type"] == "files_dropped"]

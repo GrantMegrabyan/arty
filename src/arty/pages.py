@@ -73,8 +73,9 @@ def headers(base_url: str, key: str, media: str) -> dict[str, str]:
     }
 
 
-def picture_address(doc_id: str, version: int, name: str) -> str:
-    return f"/picture/{doc_id}/{version}/{name}"
+def picture_address(doc_id: str, version: int, file_hash: str, name: str) -> str:
+    # An id can be used again after a deletion, so the address also names what the file holds.
+    return f"/picture/{doc_id}/{version}/{file_hash}/{name}"
 
 
 def picture_headers(media: str) -> dict[str, str]:

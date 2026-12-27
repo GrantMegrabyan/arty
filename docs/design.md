@@ -92,6 +92,8 @@ shows it, not a locked frame, so these apply:
   one of the name, with `nosniff`, so HTML called `a.png` stays a broken picture.
 - **It needs the owner's cookie.** arty's page sends it, so there is no key in the address that could be passed on.
   `Cross-Origin-Resource-Policy` keeps out sites on a neighbouring address, which the cookie alone would let in.
+- **The address names the file's hash.** An id can be used again after a deletion, and a tab that is still open must not
+  show the pictures of the new document under the old title.
 - **arty's policy did not change.** It allowed images from its own address before.
 - **Only the document's own names count.** The server turns a name in the Markdown into an address, and the reader
   takes no other. A comment shows no files.

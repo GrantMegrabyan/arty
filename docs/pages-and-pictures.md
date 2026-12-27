@@ -18,8 +18,8 @@ in the database, or many small files, names or searched texts could fill the dis
 version is an event in the feed.
 
 Building step 3 settled what this plan left open. arty's own page shows the pictures, so they are not at `/page/` with a
-key but at `/picture/`, which needs the owner's cookie. The database did not change: that the pictures of a Markdown
-version were dropped is read from the feed. In a set another order is a new version.
+key but at `/picture/`, which needs the owner's cookie. The database did not change. arty reads from the feed
+whether the owner dropped the pictures of a Markdown version. In a set another order is a new version.
 [design.md](design.md#a-picture) says what keeps a hostile picture harmless.
 
 ## What keeps a page locked in

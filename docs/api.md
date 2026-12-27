@@ -207,10 +207,11 @@ jq -n --arg before "$before" --arg after "$after" '{title: "Before and after", b
 - **They are shown in the order sent.** Another order is a new version.
 - **The names** are shown under the pictures.
 - **Reading:** `GET /docs/{id}` has `"kind": "pictures"`, an empty `markdown` and `files` in their order. There is no
-  source, so `format=raw` and `format=download` need `file`.
+  source, so `format=raw` and `format=download` need `file`. With `sha256` as well, the answer is 404 if the file is
+  another one by now.
 - **Comments** are on the whole document, so leave `line` out. The search finds a set by its title.
 
-arty's own page loads pictures from `/picture/{id}/{version}/{name}`. That address needs the owner's sign-in and answers
+arty's own page loads pictures from `/picture/{id}/{version}/{sha256}/{name}`. That address needs the owner's sign-in and answers
 only an image element of arty or the browser's menu for saving. Opened directly it leads to the document. An agent reads
 a picture with `file` as above.
 

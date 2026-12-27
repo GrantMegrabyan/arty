@@ -1,5 +1,6 @@
 """Reading pictures: the grid, the enlarged view, two side by side, and pictures in Markdown."""
 
+import re
 import struct
 import zlib
 from hashlib import sha256
@@ -40,6 +41,10 @@ def publish(api: Api, base: int = 0, grey: int = 90, markdown: str | None = None
     assert api("PUT", "/docs/shown", body)[0] in (200, 201)
 
 
+def address(version: int, name: str) -> re.Pattern[str]:
+    return re.compile(f"^/picture/shown/{version}/[0-9a-f]{{64}}/{re.escape(name)}$")
+
+
 def large(page: Page) -> Any:  # noqa: F811
     return page.locator(".enlarged figure:visible img")
 
@@ -47,7 +52,7 @@ def large(page: Page) -> Any:  # noqa: F811
 def shows(page: Page, *names: str) -> None:  # noqa: F811
     expect(large(page)).to_have_count(len(names))
     for n, name in enumerate(names):
-        expect(large(page).nth(n)).to_have_attribute("src", f"/picture/shown/1/{name}")
+        expect(large(page).nth(n)).to_have_attribute("src", address(1, name))
 
 
 @WIDTHS
@@ -193,10 +198,10 @@ def test_older_versions_and_dropping(page: Page, server: Server, markdown: str |
     page.set_viewport_size({"width": 1360, "height": 800})
     first = page.locator(".grid img, article img").first
     page.goto("/d/shown")
-    expect(first).to_have_attribute("src", "/picture/shown/2/before.png")
+    expect(first).to_have_attribute("src", address(2, "before.png"))
     expect(page.get_by_label("Drop the files of this version")).to_have_count(0)
     page.goto("/d/shown?version=1")
-    expect(first).to_have_attribute("src", "/picture/shown/1/before.png")
+    expect(first).to_have_attribute("src", address(1, "before.png"))
     page.once("dialog", lambda dialog: dialog.accept())
     page.get_by_label("Drop the files of this version").click()
     gone = "The files of this version were dropped" if markdown is None else "pictures were dropped"
