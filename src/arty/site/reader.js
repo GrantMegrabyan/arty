@@ -403,17 +403,17 @@ export async function reader(id) {
         const words = el("code", "", text)
         const at = part => Math.round(part * 100) + "%"
         return el("span", "place", words, x === null || x === undefined ? "" :
-            " " + at(x) + " from the left, " + at(y) + " from the top")
+            el("span", "coordinates", at(x) + " from the left, " + at(y) + " from the top"))
     }
     function writtenOn(t) {
-        const {file, version, place} = t.written_on
-        const line = el("p", "where", t.label ? el("b", "", t.label + " ") : "", "On ",
-            placeText(t.written_on))
-        if (place && t.comments[0].by.kind === "person") line.append(", as the page said")
-        line.append(". ")
+        const {version} = t.written_on
+        const location = el("span", "", placeText(t.written_on))
+        if (page && t.comments[0].by.kind === "person") location.append(", as the page said")
+        const line = el("p", "where", t.label ? el("b", "", t.label) : "", location)
         if (old || version === doc.version) return line
-        line.append({same: "The same file as in ", changed: "The file has changed since ",
-            removed: "The file is gone since ", earlier: "Written on "}[t.now.state], original(t), ".")
+        const state = {same: "The same file as in ", changed: "The file has changed since ",
+            removed: "The file was removed after ", earlier: "Written on "}[t.now.state]
+        location.append(el("span", "fileState " + t.now.state, state, original(t)))
         return line
     }
     const margin = matchMedia("(min-width: 1140px)")
@@ -555,7 +555,7 @@ export async function reader(id) {
                 const row = rows.get(t.id) || el("div", "row",
                     button(t.written_on.quote || t.comments[0].body, () => openThread(t), "excerpt"),
                     t.written_on.file ? writtenOn(t) : "",
-                    removed ? original(t) : "", el("span", "counts"))
+                    removed && (old || !t.written_on.file) ? original(t) : "", el("span", "counts"))
                 row.key = t.id
                 const text = t.comments.length + (t.comments.length === 1 ? " comment" : " comments")
                 if (row.lastChild.textContent !== text) row.lastChild.textContent = text

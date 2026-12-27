@@ -54,8 +54,10 @@ export function pictureSet(doc, place, read) {
     }
     const left = pane(), right = pane()
     const sides = el("div", "sides", left.figure, right.figure)
+    const hint = el("div", "placingHint")
+    hint.role = "status"
     const enlarged = el("div", "enlarged",
-        el("div", "strip", back, el("div", "steps", prev, count, next), spot, pair, save), sides)
+        el("div", "strip", back, el("div", "steps", prev, count, next), spot, pair, save), hint, sides)
     prev.disabled = next.disabled = pair.disabled = names.length < 2
     count.ariaLive = "polite"
     back.append(el("span", "", "All pictures"))
@@ -169,6 +171,9 @@ export function pictureSet(doc, place, read) {
         placing = on
         spot.ariaPressed = String(on)
         sides.classList.toggle("placing", on)
+        const action = matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"
+        hint.textContent = on ? action + " the picture where the comment belongs. " +
+            "Press Esc or use the comment button again to cancel." : ""
     }
     setPlacing(false)
     // Before the marks get it, so that a new spot can be on an old one. A key has no position.
@@ -214,5 +219,15 @@ export function pictureSet(doc, place, read) {
         act()
     })
     update()
-    return {view: el("div", "set", grid, enlarged), mark, open}
+    const view = el("div", "set", grid, enlarged)
+    // A phone keyboard can move the discussion up without resizing the page.
+    function keyboard() {
+        view.style.setProperty("--visible", visualViewport.height + "px")
+        view.style.setProperty("--keyboard", Math.max(0,
+            innerHeight - visualViewport.height - visualViewport.offsetTop) + "px")
+    }
+    visualViewport.addEventListener("resize", keyboard)
+    visualViewport.addEventListener("scroll", keyboard)
+    keyboard()
+    return {view, mark, open}
 }
