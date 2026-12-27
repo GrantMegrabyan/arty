@@ -230,8 +230,8 @@ export async function reader(id) {
     const offer = icon(button("", comment, "offer"), "comment", "Comment on selection")
     offer.hidden = true
     main.append(offer)
-    let chosen, declined, pressed = false, dragging = false, touch = false
-    let opening, endsSelection = false, passed = false
+    let chosen, declined, passed, pressed = false, dragging = false, touch = false
+    let opening, endsSelection = false
     let current, selected, returnTo, visible, busy = false
     let updateSheet, generation = 0
     function lineOf(t) {
@@ -494,10 +494,13 @@ export async function reader(id) {
         const backward = range.startContainer === made.focusNode && range.startOffset === made.focusOffset
         return {first, last, backward, line: Number(first.block.dataset.line)}
     }
+    function currentSelection() {
+        const s = getSelection()
+        return [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset]
+    }
     function sameSelection(a) {
-        const b = getSelection()
-        return a && a[0] === b.anchorNode && a[1] === b.anchorOffset &&
-            a[2] === b.focusNode && a[3] === b.focusOffset
+        const b = currentSelection()
+        return a?.every((value, i) => value === b[i])
     }
     function hideOffer() {
         chosen = null
@@ -505,7 +508,8 @@ export async function reader(id) {
     }
     function updateOffer() {
         if (pressed) return
-        passed = false
+        // The event can come late, so only another selection resets these.
+        if (!sameSelection(passed)) passed = null
         if (!sameSelection(declined)) declined = null
         chosen = dragging || declined ? null : selection()
         if (!chosen) return hideOffer()
@@ -513,8 +517,7 @@ export async function reader(id) {
         placeOffer()
     }
     function declineOffer() {
-        const s = getSelection()
-        declined = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset]
+        declined = currentSelection()
         const block = chosen.first.block
         const focused = document.activeElement === offer
         hideOffer()
@@ -522,7 +525,8 @@ export async function reader(id) {
     }
     function comment() {
         if (!chosen || busy) return
-        const line = chosen.line
+        // A tap may have cleared the selection, and a key can come before its event.
+        const {line} = selection() || chosen
         pressed = false
         hideOffer()
         getSelection().removeAllRanges()
@@ -649,8 +653,8 @@ export async function reader(id) {
             // Go on from the passage, as if the button came after it.
             chosen.first.block.focus({preventScroll:true})
             if (e.shiftKey) e.preventDefault()
-            else passed = true
-        } else if (!passed && !e.shiftKey && (focused === document.body || article.contains(focused))) {
+            else passed = currentSelection()
+        } else if (!sameSelection(passed) && !e.shiftKey && (focused === document.body || article.contains(focused))) {
             e.preventDefault()
             offer.style.visibility = ""
             offer.focus({preventScroll:true})
@@ -668,6 +672,7 @@ export async function reader(id) {
     }
     document.addEventListener("keydown", e => {
         if (e.key === "Escape" && !main.querySelector("dialog[open]")) {
+            if (!chosen) updateOffer()
             if (chosen) declineOffer()
             else if (!sheet.hidden && main.contains(sheet)) close()
         }

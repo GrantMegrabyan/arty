@@ -222,6 +222,45 @@ def test_keyboard(notes: Page) -> None:
     expect(notes.locator("aside strong")).to_contain_text("Comment on passage")
 
 
+def test_late_selection_event(notes: Page) -> None:
+    paragraph = notes.locator("article p").first
+    button = offer(notes)
+    late = "document.dispatchEvent(new Event('selectionchange'))"
+    drag(notes, point(paragraph, "path"), point(paragraph, "follows", after=True))
+    notes.keyboard.press("Tab")
+    expect(button).to_be_focused()
+    notes.keyboard.press("Tab")
+    expect(notes.locator("article p").nth(1)).to_be_focused()
+    # The browser can report the selection after the focus has moved on.
+    notes.evaluate(late)
+    notes.keyboard.press("Tab")
+    expect(notes.get_by_text("field notes")).to_be_focused()
+    notes.evaluate(late)
+    expect(button).to_be_visible()
+    # A new selection offers the button again.
+    drag(notes, point(paragraph, "wall"), point(paragraph, "river", after=True))
+    notes.keyboard.press("Tab")
+    expect(button).to_be_focused()
+    notes.keyboard.press("Escape")
+    notes.evaluate(late)
+    expect(button).to_be_hidden()
+    # Keys pressed before the event act on the selection as it is.
+    early = """([key, first]) => {
+        const [a, b] = document.querySelectorAll("article p")
+        getSelection().setBaseAndExtent(b.firstChild, 4, (first ? a : b).firstChild, 0)
+        const button = document.querySelector(".offer")
+        if (key === "click") button.click()
+        else document.body.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles:true}))
+    }"""
+    notes.evaluate(early, ["Escape", False])
+    notes.wait_for_timeout(100)
+    expect(button).to_be_hidden()
+    notes.locator("article p").nth(1).select_text()
+    expect(button).to_be_visible()
+    notes.evaluate(early, ["click", True])
+    expect(notes.locator("aside blockquote")).to_have_text(paragraph.inner_text())
+
+
 @WIDTHS
 def test_copy_code(notes: Page, server: Server, width: int) -> None:  # noqa: F811
     notes.context.grant_permissions(["clipboard-write", "clipboard-read"])
@@ -362,14 +401,19 @@ def test_touch(notes: Page) -> None:
     expect(offer(notes)).to_be_hidden()
 
 
-def test_large_selection(notes: Page, server: Server) -> None:  # noqa: F811
-    text = "```\n" + "x\n" * 150_000 + "```\n\nThe end."
-    assert server.agent.publish("large", text)[0] == 201
-    notes.goto("/d/large")
-    pre = notes.locator("article pre")
-    pre.evaluate("e => getSelection().selectAllChildren(e)")
+def test_large_selection(notes: Page) -> None:
+    # As many boxes as a very long code block has, without the time to lay one out.
+    notes.evaluate("""() => {
+        const measure = Range.prototype.getClientRects
+        Range.prototype.getClientRects = function() {
+            const rects = [...measure.call(this)]
+            return Array.from({length:200000}, (_, i) => rects[i % rects.length])
+        }
+    }""")
+    paragraph = notes.locator("article p").first
+    end = point(paragraph, "climbs", after=True)
+    drag(notes, point(paragraph, "path"), end)
     expect(offer(notes)).to_be_visible()
     at = layout(notes)
-    assert at["inside"] and at["size"] >= 28 and at["x"] > 6
-    offer(notes).click()
-    expect(notes.locator("aside strong")).to_contain_text("Comment on passage")
+    assert at["inside"] and at["clear"]
+    assert abs(at["x"] - end[0]) < 60 and abs(at["y"] - end[1]) < 60
