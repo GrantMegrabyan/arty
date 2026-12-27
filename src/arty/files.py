@@ -14,6 +14,7 @@ MAX_FILES = 100
 MAX_VERSION = 30 * 1024 * 1024
 MAX_ALL = 1024 * 1024 * 1024
 ROW = 4096
+ENTRY = 1024
 UNUSED_LIFE = timedelta(days=1)
 
 
@@ -40,12 +41,11 @@ SEEN = (
     "SELECT EXISTS (SELECT 1 FROM version_files WHERE hash = ?1) OR EXISTS"
     " (SELECT 1 FROM uploads WHERE hash = ?1 AND person_id IS ?2 AND agent_id IS ?3)"
 )
-# Each document keeps the text of its latest HTML files again, for the search.
+# What the files of pages take in the database, with their names and the text for the search.
 USED = (
     f"SELECT (SELECT coalesce(sum(length(data) + {ROW}), 0) FROM files)"
-    " + (SELECT coalesce(sum(length(data)), 0) FROM docs"
-    " JOIN version_files ON doc_id = docs.id AND n = latest JOIN files USING (hash)"
-    " WHERE name LIKE '%.html')"
+    f" + {ENTRY} * ((SELECT count(*) FROM version_files) + (SELECT count(*) FROM uploads))"
+    " + (SELECT coalesce(sum(search_bytes), 0) FROM docs)"
 )
 
 

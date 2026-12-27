@@ -230,8 +230,8 @@ If you built the image, run `docker compose build` now. Then follow [Restore](#r
 ## A secret in a document
 
 Delete the document. That overwrites its text and its comments in the database. Copies and backups still
-hold it, so replace the secret too. A file of a page goes once no other document has it, and at the latest
-after a day if an agent has uploaded it again.
+hold it, so replace the secret too. A file of a page goes with it unless another document has the file
+too. If an agent has uploaded it again without publishing it, it goes about a day after that.
 
 ## Room for the files of pages
 

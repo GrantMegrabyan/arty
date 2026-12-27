@@ -92,6 +92,9 @@ MIGRATIONS: Sequence[Migration] = (
         " person_id INTEGER REFERENCES people (id), agent_id INTEGER REFERENCES agents (id),"
         " created_at TEXT NOT NULL, UNIQUE (hash, person_id), UNIQUE (hash, agent_id),"
         " CHECK ((person_id IS NULL) <> (agent_id IS NULL)))",
+        "ALTER TABLE docs ADD COLUMN search_bytes INTEGER NOT NULL DEFAULT 0",
+        "UPDATE docs SET search_bytes = length(CAST(search AS BLOB)) WHERE EXISTS"
+        " (SELECT 1 FROM versions WHERE doc_id = docs.id AND kind = 'page')",
     ),
 )
 

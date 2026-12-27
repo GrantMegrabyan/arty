@@ -119,9 +119,9 @@ second HTML file and from a script file.
 
 **Files are in the database,** each once under its SHA-256, so one backup holds everything. `uploads` says who
 sent a file that no version of theirs names yet. The limit for all files is checked under SQLite's write lock,
-so uploads at the same time cannot pass it together. It also counts a page of the database for each file, and
-the search's copy of the HTML. The server looks for uploads older than a day at its start, every hour and at
-each write.
+so uploads at the same time cannot pass it together. It also counts what else the files take in the database:
+a page for each, their names in every version, and the text for the search. The server looks for uploads older
+than a day at its start, every hour and at each write.
 
 ## One feed for the agents
 

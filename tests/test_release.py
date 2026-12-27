@@ -112,6 +112,10 @@ def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
     listed = {doc["id"]: (doc["version"], doc["open"]) for doc in owner("GET", "/docs")[1]["docs"]}
     assert listed.pop("cache-design") == (2, 4)
+    for doc_id, stored, counted in client.rows(
+        "SELECT id, length(CAST(search AS BLOB)), search_bytes FROM docs"
+    ):
+        assert counted == (stored if doc_id == "settings-page" else 0)
     if listed:
         assert listed == {"settings-page": (2, 1)}
         read_page(client, owner)

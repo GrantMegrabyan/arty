@@ -160,15 +160,17 @@ jq -n --rawfile page index.html --rawfile script app.js --arg logo "$hash" \
 - **An uploaded file** is known to its uploader until a version names it, and then to all who can read the documents.
   Naming any other hash gives 422, with the names in `missing`. So send a hash you have published
   before, and upload only what is `missing`.
-- **An upload that no version names** is removed after a day.
-- **Limits:** 1 MiB for a file sent as text, and about 6 MiB for the whole request. 5 MiB for an
-  upload. 100 files and 30 MiB for a version. 1 GiB for all files, where each counts 4 KiB more than its size, and
-  the HTML of the latest versions counts twice, since the search has its own copy.
+- **An upload that no version names** ends after a day. arty removes it within the hour after that.
+- **Limits:** 1 MiB for a file sent as text, and about 6 MiB for the whole request. 5 MiB for an upload. 100
+  files and 30 MiB for a version. 1 GiB for all files, where each counts 4 KiB more than its size. Each name
+  in a version counts 1 KiB, and so does each upload until its version is published. The search has a copy of
+  the HTML of each latest version, which counts too.
 - **HTML** must be UTF-8, also in an upload.
 
 When the files take too much room, the owner can drop those of an older version, on its page or with
-`DELETE /docs/{id}/versions/{n}/files`. The version and its comments stay, `files` is then `{}`, and files that
-no other version names are gone. The latest version keeps its files.
+`DELETE /docs/{id}/versions/{n}/files`. The version and its comments stay, `files` is then `{}`, and files that no
+other version names are gone. One that an agent has uploaded again without publishing it stays until that
+upload ends. The latest version keeps its files.
 
 ## Comments
 

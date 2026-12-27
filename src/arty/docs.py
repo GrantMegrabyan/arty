@@ -86,10 +86,11 @@ def publish(
         html = files.take(db, sent, hashes, author) if sent else []
         now, search = moment(), "\n".join((title, markdown, *html)).casefold()
         db.execute(
-            "INSERT INTO docs (id, title, latest, created_at, updated_at, search)"
-            " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title,"
-            " latest = excluded.latest, updated_at = excluded.updated_at, search = excluded.search",
-            (doc_id, title, latest + 1, now, now, search),
+            "INSERT INTO docs (id, title, latest, created_at, updated_at, search, search_bytes)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title,"
+            " latest = excluded.latest, updated_at = excluded.updated_at, search = excluded.search,"
+            " search_bytes = excluded.search_bytes",
+            (doc_id, title, latest + 1, now, now, search, len(search.encode()) if sent else 0),
         )
         edits, moved = {}, threads.nothing_moved()
         if row:

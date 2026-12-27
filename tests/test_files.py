@@ -298,7 +298,7 @@ def test_many_uploads_at_once_stay_under_the_limit(
     client: Client, agent: Api, other: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     size = 100_000
-    monkeypatch.setattr(files, "MAX_ALL", 5 * (size + files.ROW) + 1)
+    monkeypatch.setattr(files, "MAX_ALL", 5 * (size + files.ROW + files.ENTRY) + 1)
 
     def send(n: int) -> int:
         return (agent, other)[n % 2].upload(bytes([n]) * size)[0]
@@ -310,12 +310,65 @@ def test_many_uploads_at_once_stay_under_the_limit(
     assert at_once(16, send) == [204] * 16
 
 
-def test_small_files_have_their_place_counted(client: Client, agent: Api) -> None:
-    for n in range(50):
-        assert agent.upload(b"%d" % n)[0] == 204
+def used(client: Client) -> int:
     with closing(db.connect(client.path)) as connection:
-        used = files.used(connection)
-    assert used > 50 * files.ROW > 50 * 200
+        return files.used(connection)
+
+
+@pytest.mark.parametrize("what", ["1 byte", "a page", "over a page", "names", "search", "claims"])
+def test_all_that_files_take_is_counted(
+    client: Client, agent: Api, other: Api, cookie: str, what: str
+) -> None:
+    """The database may not grow by more than what counts towards the limit."""
+    size = {"1 byte": 1, "a page": 4000, "over a page": 4100}.get(what)
+    text = "\u0130" * 200_000
+    names = {f"{n:0197}.js": "x" for n in range(99)}
+    publish(agent, {}, doc="d" * 80)
+    if what == "claims":
+        agent.upload(PNG)
+    counted, before = used(client), client.path.stat().st_size
+    for n in range(12):
+        if size:
+            for m in range(30):
+                assert agent.upload(b"%04d" % (n * 30 + m) + b"x" * (size - 4))[0] == 204
+        elif what == "names":
+            body = {"title": f"{n}", "files": {"index.html": INDEX, **names}, "base": n + 1}
+            assert agent("PUT", f"/docs/{'d' * 80}", body)[0] == 200
+        elif what == "search":
+            assert publish(agent, {"b.html": text}, doc=f"d{n}")[0] == 201
+        else:
+            for m in range(20):
+                token = client.token(cookie, f"agent {n} {m}")
+                assert Api(client, authorization=f"Bearer {token}").upload(PNG)[0] == 204
+    grown = client.path.stat().st_size - before
+    # The tokens and the versions themselves are no files, and SQLite takes whole pages.
+    assert 0 < grown <= used(client) - counted + 40_000
+
+
+def test_dropping_gives_back_the_room_of_the_names(
+    client: Client, agent: Api, owner: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = {f"{n}.js": "x" for n in range(99)}
+    for base in range(3):
+        body = {"title": f"{base}", "files": {"index.html": INDEX, **names}, "base": base}
+        assert agent("PUT", "/docs/app", body)[0] in (200, 201)
+    monkeypatch.setattr(files, "MAX_ALL", used(client))
+    body = {"title": "3", "files": {"index.html": INDEX, **names}, "base": 3}
+    assert agent("PUT", "/docs/app", body)[0] == 507
+    assert owner("DELETE", "/docs/app/versions/1/files")[0] == 204
+    assert agent("PUT", "/docs/app", body)[0] == 200
+    assert agent("PUT", "/docs/app", {**body, "title": "4", "base": 4})[0] == 507
+
+
+def test_the_text_for_the_search_counts_as_it_is_stored(
+    client: Client, agent: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "\u0130" * 100_000
+    monkeypatch.setattr(files, "MAX_ALL", used(client) + 450_000)
+    assert len(text.encode()) == 200_000 and len(text.casefold().encode()) == 300_000
+    assert publish(agent, {"b.html": text})[0] == 507
+    monkeypatch.setattr(files, "MAX_ALL", used(client) + 520_000)
+    assert publish(agent, {"b.html": text})[0] == 201
 
 
 def test_the_limit_holds_for_publishing(
@@ -324,9 +377,7 @@ def test_the_limit_holds_for_publishing(
     text = "x" * 100_000
     agent.publish("before", "Markdown")
     publish(agent, {"a.js": text})
-    with closing(db.connect(client.path)) as connection:
-        used = files.used(connection)
-    monkeypatch.setattr(files, "MAX_ALL", used)
+    monkeypatch.setattr(files, "MAX_ALL", used(client) + files.ENTRY)
     before = client.everything()
     status, body = publish(agent, {"a.js": text + "y"}, 1)
     assert (status, body["error"]["code"]) == (507, "full")

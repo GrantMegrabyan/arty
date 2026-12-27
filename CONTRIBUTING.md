@@ -35,8 +35,8 @@ uv run pytest
 ```
 
 The tests run in several processes, one for each processor. `uv run pytest -n 0` runs them in one, for a
-debugger. The attacks are in two groups, so that at most two batches run at a time. Run `uv run playwright install
-chromium` once for the page tests. They skip locally if Chromium is missing and are required in CI. Once the
+debugger. The attacks are in two groups, so that at most two batches run at a time. Run
+`uv run playwright install chromium` once for the page tests. They skip locally if Chromium is missing and are required in CI. Once the
 packages and browser are installed, tests use temporary databases and need no network. A change in behaviour
 comes with a test.
 

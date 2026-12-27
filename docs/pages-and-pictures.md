@@ -13,9 +13,9 @@ does about it.
 
 Building step 2 changed four more. A table `uploads` says who sent a file, since a hash alone would otherwise
 let an agent read what another has not published. A page cannot load its own `json` files, because browsers
-count that as a connection, and `connect-src` stays `'none'`. The 1 GiB also counts 4 KiB for each file and
-the search's copy of the HTML, or many small files could fill the disk. And dropping the files of a version is
-an event in the feed.
+count that as a connection, and `connect-src` stays `'none'`. The 1 GiB also counts what else the files take
+in the database, or many small files, names or searched texts could fill the disk. And dropping the files of a
+version is an event in the feed.
 
 ## What keeps a page locked in
 
@@ -160,6 +160,7 @@ Files go in the database, so one backup still holds everything.
 | `files` | New: `hash` (key), `data`, `created_at` |
 | `version_files` | New: `doc_id`, `n`, `name`, `hash`, `position` |
 | `uploads` | New in step 2: `hash`, `person_id`, `agent_id`, `created_at` |
+| `docs` | In step 2: `search_bytes`, 0 for Markdown |
 | `versions` | `kind`, `markdown` unless said otherwise. A page has empty `markdown` |
 | `threads` | In step 4: `file`, `place`, `x`, `y`, all may be null |
 
