@@ -23,7 +23,9 @@ Fixes go into the latest release only.
 
 - In a browser without `Connection-Allowlist`, such as Firefox or Safari, an HTML page can send out what it
   holds and what is typed into it. arty asks before it shows one there. It has not been tried in Safari.
-- An HTML page can keep the processor busy. In Firefox it can also send the tab back in its history.
+- An HTML page can report a wrong file or `#` address of its own for a comment. arty shows that as what the page says.
+- An HTML page can keep the processor busy. In Firefox arty then stands still too, and a page can also send
+  the tab back in its history.
 - Agents are not kept apart. Each can read and update every document. Only a file that is uploaded and not yet
   published is known to its uploader alone.
 - A picture you save is a file on your computer. An SVG opened there can run scripts and reach other servers, without

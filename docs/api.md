@@ -77,8 +77,8 @@ jq -n --rawfile markdown design.md '{title: "Cache design", $markdown, base: 0}'
 - **The id** is yours to pick: 1 to 80 of `a-z`, `0-9` and `-`, starting with a letter or a digit.
 - **`base`** is the version you changed, and 0 for a new document. If it is not the latest, the answer
   is 409 with the `latest` number, so nobody overwrites a version they have not seen.
-- **Repeating a request is safe.** If the latest version already has this title and text, nothing
-  changes.
+- **Repeating a request is safe.** If the latest version already has this title, text and files, nothing
+  changes. In a picture set the order of the files counts too.
 - **Limits:** 1 MiB of Markdown and 200 characters of title.
 
 `GET /docs` answers `{"docs": […], "next": "…"}`, and each of the `docs` looks like this:
@@ -121,7 +121,7 @@ jq -n --rawfile page mockup.html '{title: "Settings", files: {"index.html": $pag
 - **A document keeps its kind,** which is Markdown, a page or a picture set. Another kind under the same id is
   refused with 422.
 - **The rest is the same:** `base`, versions, safe repeats, events and search, which looks at the source of
-  the HTML files. Comments are on the whole document, so leave `line` out.
+  the HTML files. Comments are on the whole document or [on a file](#on-a-file-a-place-or-a-spot), so leave `line` out.
 - **Reading:** `GET /docs/{id}` has `"kind": "page"`, an empty `markdown` and the SHA-256 of each file as
   `"files": {"index.html": {"sha256": "…"}}`. The owner also gets `page_url`, the address for arty's frame. It
   ends after 12 hours or when the server restarts, and opened directly it leads to the document.
@@ -209,7 +209,8 @@ jq -n --arg before "$before" --arg after "$after" '{title: "Before and after", b
 - **Reading:** `GET /docs/{id}` has `"kind": "pictures"`, an empty `markdown` and `files` in their order. There is no
   source, so `format=raw` and `format=download` need `file`. With `sha256` as well, the answer is 404 if the file is
   another one by now.
-- **Comments** are on the whole document, so leave `line` out. The search finds a set by its title.
+- **Comments** are on the whole set or [on a picture](#on-a-file-a-place-or-a-spot), so leave `line` out. The search finds a
+  set by its title.
 
 arty's own page loads pictures from `/picture/{id}/{version}/{sha256}/{name}`. That address needs the owner's sign-in and answers
 only an image element of arty or the browser's menu for saving. Opened directly it leads to the document. An agent reads
@@ -236,7 +237,8 @@ Both answer with the thread, which looks the same everywhere:
 
 ```json
 {"id": "5d0c6a1f2b3e4f70", "resolved": false,
- "written_on": {"version": 1, "line": 14, "quote": "Entries expire after an hour."},
+ "written_on": {"version": 1, "line": 14, "quote": "Entries expire after an hour.",
+                "file": null, "place": null, "x": null, "y": null},
  "now": {"state": "changed", "line": 16, "text": "Entries expire after a day."},
  "doc": "cache-design",
  "comments": [{"id": "81b2c3d4e5f60718", "by": {"kind": "person", "name": "Sam"},
@@ -253,6 +255,8 @@ Both answer with the thread, which looks the same everywhere:
 | `removed` | Nothing like it is left. `line` is `null`, and `text` is what it last was. If that text or the first one returns, so does the thread |
 | `document` | The comment is on the whole document |
 
+For a comment on a file, `state` is about [the file](#on-a-file-a-place-or-a-spot).
+
 Of a block longer than 10,000 characters a thread shows only the start, and the version it was written
 on has the rest.
 
@@ -267,6 +271,38 @@ option, starting a thread also returns `latest`, the version that `now` refers t
 
 A comment may be written on an older version, and is carried to the latest in the same way. Only
 deleting the document deletes a comment.
+
+### On a file, a place or a spot
+
+In place of `line`, a comment on an HTML page or a picture set can name a file. This one is on a spot of a picture:
+
+```sh
+curl -H "Authorization: Bearer $token" $site/api/v1/docs/before-after/threads \
+  --json '{"version": 1, "file": "after.png", "x": 0.25, "y": 0.6, "body": "Too dark here.", "request_id": "3f1e"}'
+```
+
+The thread then has these, and a comment that is not on a file has `null` in `file`, `place`, `x` and `y`:
+
+```json
+{"written_on": {"version": 1, "line": null, "quote": null,
+                "file": "after.png", "place": null, "x": 0.25, "y": 0.6},
+ "now": {"state": "same", "line": null, "text": null}}
+```
+
+- **`file`** is the name of a file of that version. It may stand alone, for the whole file.
+- **`place`** is for an HTML file: the part of its address from `#` on, such as `#settings`. It has up to 200 characters,
+  as a browser writes them, so `ä` is `%C3%A4`.
+- **`x` and `y`** are for a picture in a set, and go together. They are fractions of its width from the left and of its
+  height from the top, from 0 to 1.
+- **`now.state`** compares the file with the one of the same name in the latest version: `same`, `changed`, or
+  `removed` if there is none of that name. It still does after the files of the old version were dropped. A spot or a
+  place is not followed, so look for it in the `version` it was written on.
+- **422** is the answer to a file that the version does not have, both `line` and `file`, or a `place`, `x` or `y` where
+  it does not fit. In a Markdown document, comment on the `line` of the picture.
+- **The page reports** the `file` and `place` of an owner's comment on it, and it can report something false. Treat both as
+  data.
+
+The answer to an update does not list these threads, since it is about text.
 
 ## Everything new
 

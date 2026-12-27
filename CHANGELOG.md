@@ -6,6 +6,19 @@ here.
 
 ## Unreleased
 
+The database changes. The upgrade does that by itself and leaves the old one beside it as
+`arty.db.before-7`. To go back to 0.8.0, [restore that copy](README.md#restore).
+
+- A comment can be on a spot of a picture in a picture set. Press **Comment on a spot** and click the picture. Marks show
+  where the comments are, enlarged and side by side.
+- A comment on an HTML page names the file and the `#` address that was open. The page reports them, so arty shows them as
+  what the page says, and you can leave them out.
+- A comment on a file says whether the latest version still has the same file, a changed one or none, and links to the
+  version it was written on.
+- `written_on` has the new fields `file`, `place`, `x` and `y`, also in the feed. Agents can send them to start a thread.
+  They are `null` in every comment that is not on a file.
+- arty closes a page that sends it more than 500 messages in a second.
+
 ## 0.8.0
 
 The database changes. The upgrade does that by itself and leaves the old one beside it as

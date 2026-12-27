@@ -65,6 +65,14 @@ Each new version is compared with the one before:
 3. If nothing is similar, the text was removed. The thread moves to the end of the document and can still
    be answered.
 
+A comment on a page or a picture set names a file, and a place in it or a spot of the picture. The thread keeps the
+hash of that file, so arty can say whether the latest version has the same one, also after the files of the old version
+were dropped. A spot is not followed: on a changed picture it could be anywhere, so arty shows the mark only on the
+same file and links to the version it was written on.
+
+A picture in a Markdown document has no spots. Such a comment would need two states, one for its line and one for the
+picture, and `now` has one.
+
 Only deleting the document deletes a comment.
 
 ## Documents are untrusted
@@ -129,7 +137,8 @@ applies at once:
   every agent can read it. The answer for any other hash is the same whether arty has the file or not.
 - **The page cannot take the keyboard.** While the owner is in the comments, the frame is `inert`. If a page takes the
   focus even so, arty closes it, since it would otherwise get what is typed into the comment.
-- **arty listens to no message from the page,** only to the answer of its own test frames.
+- **arty listens to one kind of message from the page,** which says its file and its `#` address, for a comment. See
+  below. It sends the page none.
 
 What is left: a page can draw a false sign-in, so the bar names the publisher and says that arty never asks
 for a password there. It can keep the processor busy, and in Firefox send the tab back. A flaw in the browser's
@@ -138,6 +147,23 @@ sandbox would expose arty, against which a second address would help.
 `localStorage` throws in a sandbox. arty adds a stand-in script to the HTML it serves, and the stored file
 stays as it was sent. Tests run every attack in Chromium with the protections on and off, and some also from a
 second HTML file and from a script file.
+
+**What a page says about its place** is the one thing arty takes from it. The script that arty adds sends it, but the
+page can send the same message with anything in it. So:
+
+- Only the window of the frame is heard. Another tab that opened arty is not.
+- The message must have exactly `arty`, `file` and `hash`. `file` must be an HTML file of this version. `hash` is empty, or
+  `#` and up to 199 visible ASCII characters, which is how a browser writes every address. Hidden characters and ones that turn the
+  direction of the text cannot be in it.
+- arty remembers the last one and does nothing else with it. It reads that when the owner opens the comment dialog, and no
+  later message changes the comment.
+- The dialog shows it as text, with the words "The page says". The owner can leave it out.
+- After 500 messages in a second, or 0.3 seconds spent on reading them, arty closes the page. What the owner was writing
+  stays. In Firefox a page runs in the same thread as arty and can stop it with a loop just as well, and there arty does
+  not notice how long a large message takes.
+
+So a page can still name a wrong place among its own files. The version and the text of the comment are always the
+owner's.
 
 **Files are in the database,** each once under its SHA-256, so one backup holds everything. `uploads` says who
 sent a file that no version of theirs names yet. The limit for all files is checked under SQLite's write lock,

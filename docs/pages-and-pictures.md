@@ -1,7 +1,8 @@
 # Plan: HTML pages and pictures
 
-Steps 1 to 3 are built: [one HTML file](api.md#an-html-page), [several](api.md#a-page-of-several-files), and pictures
-[in Markdown](api.md#pictures-in-markdown) and [in sets](api.md#a-picture-set). Step 4 is not: comments on a spot. Agents should be able to show mockups and
+All four steps are built: [one HTML file](api.md#an-html-page), [several](api.md#a-page-of-several-files), pictures
+[in Markdown](api.md#pictures-in-markdown) and [in sets](api.md#a-picture-set), and
+[comments on a file, a place or a spot](api.md#on-a-file-a-place-or-a-spot). Agents should be able to show mockups and
 screenshots. [No script from a Markdown document runs](design.md#documents-are-untrusted). A page is a new
 kind of document whose scripts run in a locked frame.
 
@@ -21,6 +22,12 @@ Building step 3 settled what this plan left open. arty's own page shows the pict
 key but at `/picture/`, which needs the owner's cookie. The database did not change. arty reads from the feed
 whether the owner dropped the pictures of a Markdown version. In a set another order is a new version.
 [design.md](design.md#a-picture) says what keeps a hostile picture harmless.
+
+Building step 4 changed five. `threads` also has `file_hash`, because dropping the files of a version deletes the hash that
+`now` compares. `hash` allows only visible ASCII characters, since a browser writes no others and some hidden ones
+could mislead. arty closes a page that sends too many messages. A picture in Markdown has no spots, only
+comments on its line. And a place is in an HTML file only, and a spot in a picture set only.
+[design.md](design.md#an-html-page) says why.
 
 ## What keeps a page locked in
 
@@ -68,7 +75,7 @@ for 4, so expect the fourth row, as Firefox 162 showed for WebRTC. Run the attac
   but costs every user a name and a certificate. It can be added later.
 - A page can keep the processor busy or, in Firefox, send the tab back.
 
-**Messages from the frame.** arty takes one kind, from step 4 on, and ignores all others. `event.source` must be the
+**Messages from the frame.** arty takes one kind and ignores all others. `event.source` must be the
 frame's own window, since the origin is only `"null"`. The data must be
 `{arty: "place", file, hash}` and nothing more: `file` is a name in this version, and `hash` is empty or
 starts with `#`, has at most 200 characters and no control characters. arty only shows the last one
@@ -167,7 +174,7 @@ Files go in the database, so one backup still holds everything.
 | `uploads` | New in step 2: `hash`, `person_id`, `agent_id`, `created_at` |
 | `docs` | In step 2: `search_bytes`, 0 for Markdown |
 | `versions` | `kind`, `markdown` unless said otherwise. A page has empty `markdown` |
-| `threads` | In step 4: `file`, `place`, `x`, `y`, all may be null |
+| `threads` | In step 4: `file`, `file_hash`, `place`, `x`, `y`, all may be null |
 
 Backups grow with the files. A folder beside the database would need a second, matching backup.
 
@@ -176,7 +183,7 @@ files, and its row and comments stay. The database reuses the space.
 
 **Going back** to the version before step 1: it refuses the newer database and does not start. Restoring the
 copy the upgrade left, `arty.db.before-5`, worked when we tried it. What was written since is then only in
-`arty.db.before-restore-1`. Step 4 changes the schema again.
+`arty.db.before-restore-1`. Step 4 changed the schema again.
 
 ## Steps
 

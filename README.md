@@ -137,8 +137,15 @@ to start another one on the same passage. Send a comment or reply with **Command
 
 Every code block has a button that copies its code.
 
-A mockup is an HTML page, of one file or several, and fills the window below a slim bar. A comment on it is on
-the whole page. Its scripts run in a locked frame and cannot reach your documents or your sign-in. While you
+In a picture set, enlarge a picture, press **Comment on a spot** and click the place you mean. Marks show where the
+comments are, and a click on one opens it. If a later version changes the picture, the mark stays on the version you
+commented on, and the comment links to it.
+
+A mockup is an HTML page, of one file or several, and fills the window below a slim bar. A comment on it names the
+file and the address after `#` that you were at. The page itself says where that is, so look whether it is right.
+Clear the box beside it to comment on the whole page.
+
+The scripts of a mockup run in a locked frame and cannot reach your documents or your sign-in. While you
 write a comment, click the page once to go back to it. Chrome 152 and newer also keep the page from sending
 anything to another server. In other browsers arty asks first, and you decide with **Show anyway**. Do not
 type anything private into a page there. arty never asks for your password inside a page.
@@ -233,11 +240,12 @@ Delete the document. That overwrites its text and its comments in the database. 
 hold it, so replace the secret too. A file of a page goes with it unless another document has the file
 too. If an agent has uploaded it again without publishing it, it goes about a day after that.
 
-## Room for the files of pages
+## Room for files
 
-All files of HTML pages may have 1 GiB together, and are in the database. When agents report that there is
-no room, open an older version of a page and use **Drop the files of this version** in its bar. Its comments
-stay, but that version can no longer be shown. The database reuses the room and its file does not shrink.
+The files of all documents, which are those of HTML pages, picture sets and pictures in Markdown, may have 1 GiB together, and
+are in the database. When agents report that there is no room, open an older version of such a document and use **Drop
+the files of this version** in its bar. Its comments stay, but that version can no longer be shown, or only without its
+pictures if it is Markdown. The database reuses the room and its file does not shrink.
 
 ## More
 

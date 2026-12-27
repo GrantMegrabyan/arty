@@ -56,8 +56,8 @@ had, in SQLite's `user_version`, and gets the rest when the server starts.
 - The tests upgrade a database from every earlier schema and compare it with a new one. If a
   migration changes rows, add a test that puts rows in first.
 - `tests/released` has a small database from each released schema. A release that changes the schema adds one,
-  and the tests open them all. `tests/release_data.py` writes it, with a commented Markdown document and an
-  HTML page of several files: `uv run python tests/release_data.py > tests/released/VERSION-SCHEMA.sql`. Never
+  and the tests open them all. `tests/release_data.py` writes it, with a commented Markdown document, an
+  HTML page of several files and a picture set, both with comments on a file: `uv run python tests/release_data.py > tests/released/VERSION-SCHEMA.sql`. Never
   write one again after its release. `0.7.0-6.sql` has no page, and `0.7.0-page-6.sql` has one that 0.7.0
   wrote.
 - Foreign keys are on for every connection, during a migration too. A table that others refer to
@@ -73,6 +73,9 @@ the time and memory spent on one document. What goes over them is left plain.
 `tests/attacks.py` is a hostile page. Each attack runs with the protections on and off, and has to get
 through without them. If you change a protection, add the attack it stops. The tests need a browser that
 knows `Connection-Allowlist`, as the Chromium that Playwright installs does.
+
+`hearPlace` in `src/arty/site/page.js` is the only way from a page into arty. `tests/test_place_attacks.py` tries what a
+page can send through it. Do nothing there that costs time or changes what is on the screen.
 
 A file may be hostile whatever its type. Serve one only through `page`, `picture` or `read_file` in `src/arty/app.py`,
 and show a picture only with an `<img>`. `tests/test_picture_attacks.py` tries what a hostile picture can do.
