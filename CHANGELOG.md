@@ -4,6 +4,8 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
 ## 0.8.0
 
 The database changes. The upgrade does that by itself and leaves the old one beside it as

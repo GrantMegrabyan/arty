@@ -96,6 +96,27 @@ class Call:
             raise invalid("body must have something that can be seen.")
         return body, request_id
 
+    def spot(self) -> threads.Spot:
+        file, place, x, y = (self.body.get(name) for name in ("file", "place", "x", "y"))
+        if file is None:
+            if (place, x, y) != (None, None, None):
+                raise invalid("place, x and y need the file they are in.")
+            return threads.WHOLE
+        if self.body.get("line") is not None:
+            raise invalid("Send either line or file.")
+        if not isinstance(file, str) or not files.valid_name(file):
+            raise invalid("file must be the name of a file of this version.")
+        if place is not None and not (isinstance(place, str) and threads.valid_place(place)):
+            raise invalid(
+                "place must be the part of the address from # on, up to 200 characters"
+                " and as a browser writes it, such as #settings."
+            )
+        if place is not None and (x, y) != (None, None):
+            raise invalid("Send either place, or x and y.")
+        if (x, y) == (None, None):
+            return threads.Spot(file, place)
+        return threads.Spot(file, None, fraction("x", x), fraction("y", y))
+
     def whole_number(self, name: str) -> int:
         value = self.body.get(name)
         if type(value) is not int or value < 0:
@@ -134,6 +155,12 @@ class Route:
         pattern = API + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", self.path)
         found = re.fullmatch(pattern, path) if method == self.method else None
         return found.groupdict() if found else None
+
+
+def fraction(name: str, value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= 1:
+        raise invalid(f"{name} must be a number from 0 to 1, and x and y go together.")
+    return float(value)
 
 
 def sized(name: str, value: str, most: int) -> bytes:
@@ -340,7 +367,8 @@ def start_thread(call: Call) -> Answer:
     version = call.whole_number("version")
     line = None if call.body.get("line") is None else call.whole_number("line")
     latest, thread = threads.start(
-        call.db, call.path["id"], version, line, body, request_id, call.caller
+        *(call.db, call.path["id"], version, line, body, request_id, call.caller),
+        call.spot(),
     )
     if call.query.get("html") == "1":
         thread["latest"] = latest

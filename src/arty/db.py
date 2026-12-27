@@ -96,6 +96,16 @@ MIGRATIONS: Sequence[Migration] = (
         "UPDATE docs SET search_bytes = length(CAST(search AS BLOB)) WHERE EXISTS"
         " (SELECT 1 FROM versions WHERE doc_id = docs.id AND kind = 'page')",
     ),
+    (
+        "ALTER TABLE threads ADD COLUMN file TEXT CHECK (file IS NULL OR line IS NULL)",
+        "ALTER TABLE threads ADD COLUMN file_hash TEXT"
+        " CHECK ((file IS NULL) = (file_hash IS NULL))",
+        "ALTER TABLE threads ADD COLUMN place TEXT CHECK (place IS NULL OR file IS NOT NULL)",
+        "ALTER TABLE threads ADD COLUMN x REAL"
+        " CHECK (x IS NULL OR (file IS NOT NULL AND place IS NULL AND x BETWEEN 0 AND 1))",
+        "ALTER TABLE threads ADD COLUMN y REAL"
+        " CHECK ((x IS NULL) = (y IS NULL) AND (y IS NULL OR y BETWEEN 0 AND 1))",
+    ),
 )
 
 

@@ -265,10 +265,22 @@ PROTECTIONS = frozenset(
     ("frame", "policy", "arty", "allowlist", "keyboard", "use", "source")
     # These are for the pictures arty shows by itself.
     + ("img", "type", "share")
+    # And these are for what a page says about its place.
+    + ("sender", "form", "kept", "text", "limit")
 )
 SCRIPTS = {
-    "/site/page.js": {"frame": (b'    page.sandbox = "allow-scripts allow-forms"\n', b"")},
+    "/site/page.js": {
+        "frame": (b'    page.sandbox = "allow-scripts allow-forms"\n', b""),
+        "sender": (b"message.source !== frame.contentWindow || ", b""),
+        "form": (b"const valid = data &&", b"const valid = true || data &&"),
+        "limit": (b"if (++count > MOST_IN_A_SECOND || spent > LONGEST_IN_A_SECOND) stop()", b""),
+    },
     "/site/reader.js": {
+        "kept": (b"{ said = place }", b"{ said = Object.assign(said || {}, place) }"),
+        "text": (
+            b'const words = el("code", "", text)',
+            b'const words = el("code"); words.innerHTML = text',
+        ),
         "keyboard": (b"stage.inert = panel.contains(e.target)", b"stage.inert = false"),
         "img": (b"const node = el(tag)", b'const node = el(tag === "img" ? "iframe" : tag)'),
     },

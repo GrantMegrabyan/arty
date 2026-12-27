@@ -12,6 +12,7 @@ KEY_LIFE = 12 * 60 * 60
 KEY = re.compile("([a-z0-9-]{1,80})[.]([0-9]{1,18})[.]([0-9]{1,18})[.]([0-9a-f]{64})")
 SITE = Path(__file__).with_name("site")
 STORAGE = (SITE / "storage.js").read_text()
+PLACE = (SITE / "place.js").read_text()
 CHECK = """<!doctype html><script>
 const ask = url => fetch(url, {mode: "no-cors", cache: "no-store"}).then(() => 1, () => 0)
 const wait = new Promise(done => setTimeout(done, 1000, false))
@@ -109,12 +110,13 @@ def check(name: str, base_url: str) -> tuple[bytes, dict[str, str]]:
 
 
 def served(name: str, data: bytes) -> bytes:
-    return with_storage(data.decode()) if name.endswith(".html") else data
+    return with_scripts(name, data.decode()) if name.endswith(".html") else data
 
 
-def with_storage(html: str) -> bytes:
-    at = after_doctype(html)
-    return f"{html[:at]}<script>{STORAGE}</script>{html[at:]}".encode()
+def with_scripts(name: str, html: str) -> bytes:
+    """A name cannot end the script, since files.valid_name allows only few characters."""
+    at, scripts = after_doctype(html), STORAGE + ";" + PLACE.replace("NAME", name)
+    return f"{html[:at]}<script>{scripts}</script>{html[at:]}".encode()
 
 
 def after_doctype(html: str) -> int:

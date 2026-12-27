@@ -13,6 +13,7 @@ from arty.app import create_app
 BASE_URL = "https://docs.example.com"
 PASSWORD = "an example password"
 PERSON = {"kind": "person", "name": "Sam"}
+NO_SPOT = {"file": None, "place": None, "x": None, "y": None}
 AGENT = {"kind": "agent", "name": "builder"}
 
 

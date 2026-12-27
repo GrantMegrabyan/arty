@@ -1,4 +1,4 @@
-import {el, link, button} from "./app.js"
+import {el, link, button, reconcile} from "./app.js"
 import {icon} from "./tools.js"
 
 export function pictureFolder(doc) {
@@ -8,8 +8,9 @@ function pictureAddress(doc, name) {
     return pictureFolder(doc) + doc.files[name].sha256 + "/" + name
 }
 
-// A picture set: a grid of all, and an enlarged view of one or two.
-export function pictureSet(doc) {
+// A picture set: a grid of all, and an enlarged view of one or two. Place is called with the spot
+// the owner picks for a comment, and is missing in an older version. Read is called with a thread.
+export function pictureSet(doc, place, read) {
     const names = Object.keys(doc.files)
     function picture(name) {
         const img = el("img")
@@ -27,7 +28,9 @@ export function pictureSet(doc) {
         const preview = el("span", "preview", img)
         img.onerror = () => preview.replaceChildren(failure)
         img.src = pictureAddress(doc, name)
-        return button(el("span", "", preview, el("span", "filename", name)), () => show(i), "thumb")
+        const thumb = button(el("span", "", preview, el("span", "filename", name)), () => show(i), "thumb")
+        thumb.append(el("span", "commented"))
+        return thumb
     }))
     const count = el("span", "count")
     const back = icon(button("", () => show(null)), "grid", "All pictures", "Esc")
@@ -38,16 +41,21 @@ export function pictureSet(doc) {
         if (beside !== null) shown = (shown + 1) % names.length
         update()
     }), "beside", "Side by side", "s")
+    // Only after this button does a click on a picture start a comment.
+    let placing = false
+    const spot = icon(button("", () => setPlacing(!placing)), "comment", "Comment on a spot")
+    spot.append(el("span", "", "Comment on a spot"))
+    spot.hidden = !place
     const save = icon(link("", ""), "download", "Download this picture")
     save.download = ""
     function pane() {
-        const caption = el("figcaption"), frame = el("div", "frame")
-        return {caption, frame, figure: el("figure", "", caption, frame)}
+        const caption = el("figcaption"), frame = el("div", "frame"), canvas = el("div", "canvas")
+        return {caption, frame, canvas, marks: new Map(), figure: el("figure", "", caption, frame)}
     }
     const left = pane(), right = pane()
     const sides = el("div", "sides", left.figure, right.figure)
     const enlarged = el("div", "enlarged",
-        el("div", "strip", back, el("div", "steps", prev, count, next), pair, save), sides)
+        el("div", "strip", back, el("div", "steps", prev, count, next), spot, pair, save), sides)
     prev.disabled = next.disabled = pair.disabled = names.length < 2
     count.ariaLive = "polite"
     back.append(el("span", "", "All pictures"))
@@ -56,7 +64,10 @@ export function pictureSet(doc) {
     function show(i) {
         if (i !== null) origin = i
         shown = i
-        if (i === null) beside = null
+        if (i === null) {
+            beside = null
+            setPlacing(false)
+        }
         update()
         if (i === null) grid.children[origin].focus()
         else back.focus({preventScroll: true})
@@ -78,8 +89,9 @@ export function pictureSet(doc) {
         const images = sides.querySelectorAll("img")
         let scale = Infinity
         for (const img of images) {
-            scale = Math.min(scale, img.parentNode.clientWidth / img.naturalWidth,
-                img.parentNode.clientHeight / img.naturalHeight)
+            const frame = img.closest(".frame")
+            scale = Math.min(scale, frame.clientWidth / img.naturalWidth,
+                frame.clientHeight / img.naturalHeight)
         }
         for (const img of images) img.style.width = img.naturalWidth * scale + "px"
     }
@@ -89,7 +101,10 @@ export function pictureSet(doc) {
         pane.caption.textContent = name
         pane.caption.title = name
         if (label) pane.caption.prepend(el("b", "", label))
-        pane.frame.replaceChildren(img || failure)
+        pane.name = name
+        pane.canvas.replaceChildren(img || "")
+        pane.marks.clear()
+        pane.frame.replaceChildren(img ? pane.canvas : failure)
     }
     async function update() {
         const request = ++revision
@@ -114,7 +129,64 @@ export function pictureSet(doc) {
         if (beside) display(left, pinned, beside.alt, "Fixed")
         else left.frame.replaceChildren()
         display(right, img, names[shown], beside && "Active")
+        drawMarks()
         fit()
+    }
+
+    // The comments on spots, as {file, x, y, label, thread}. The one being written has no thread.
+    let spots = [], active = null
+    function drawMarks() {
+        for (const pane of [left, right]) {
+            const img = pane.canvas.querySelector("img")
+            if (!img) continue
+            const marks = spots.filter(s => s.file === pane.name).map(s => {
+                const known = s.thread && pane.marks.get(s.thread.id)
+                const mark = known || (s.thread ? button(s.label, () => read(s.thread), "spot") :
+                    el("span", "spot new"))
+                if (s.thread) {
+                    mark.ariaLabel = "Comment " + s.label + " on " + s.file
+                    mark.classList.toggle("active", s.thread === active)
+                    mark.classList.toggle("resolved", s.thread.resolved)
+                    pane.marks.set(s.thread.id, mark)
+                }
+                mark.style.left = s.x * 100 + "%"
+                mark.style.top = s.y * 100 + "%"
+                return mark
+            })
+            reconcile(pane.canvas, [img, ...marks])
+        }
+    }
+    function mark(newSpots, thread, counts) {
+        spots = newSpots
+        active = thread
+        drawMarks()
+        names.forEach((name, i) => {
+            const n = counts.get(name) || 0
+            grid.children[i].lastChild.textContent = n ? n + (n === 1 ? " comment" : " comments") : ""
+        })
+    }
+    function setPlacing(on) {
+        placing = on
+        spot.ariaPressed = String(on)
+        sides.classList.toggle("placing", on)
+    }
+    setPlacing(false)
+    // Before the marks get it, so that a new spot can be on an old one. A key has no position.
+    sides.addEventListener("click", e => {
+        const img = placing && e.detail && e.target.closest(".canvas")?.querySelector("img")
+        if (!img) return
+        e.preventDefault()
+        e.stopPropagation()
+        const box = img.getBoundingClientRect()
+        const part = (at, from, size) => Number(Math.min(1, Math.max(0, (at - from) / size)).toFixed(4))
+        setPlacing(false)
+        place({file: img.alt, x: part(e.clientX, box.left, box.width), y: part(e.clientY, box.top, box.height)})
+    }, true)
+    // Enlarges the picture of a thread, unless it is already there.
+    function open(name) {
+        if (shown !== null && (names[shown] === name || beside?.alt === name)) return
+        shown = origin = names.indexOf(name)
+        update()
     }
     let start
     sides.addEventListener("touchstart", e => {
@@ -128,6 +200,10 @@ export function pictureSet(doc) {
         if (names.length > 1 && Math.abs(dx) > Math.max(45, 2 * Math.abs(dy))) step(dx < 0 ? 1 : -1)
     })
     document.addEventListener("keydown", e => {
+        if (placing && e.key === "Escape") {
+            e.stopImmediatePropagation()
+            return setPlacing(false)
+        }
         if (shown === null || e.ctrlKey || e.altKey || e.metaKey || e.isComposing ||
             document.querySelector("dialog[open], aside:not([hidden])") ||
             e.target.closest("input, textarea, select, .panel")) return
@@ -138,5 +214,5 @@ export function pictureSet(doc) {
         act()
     })
     update()
-    return el("div", "set", grid, enlarged)
+    return {view: el("div", "set", grid, enlarged), mark, open}
 }

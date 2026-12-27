@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import AGENT, BASE_URL, PERSON, Api, Client
+from conftest import AGENT, BASE_URL, NO_SPOT, PERSON, Api, Client
 
 from arty import access, db, feed
 
@@ -82,7 +82,7 @@ def test_the_thread_is_as_it_stands_now(agent: Api, owner: Api) -> None:
     event = everything(agent)[0]
     assert event["doc"]["title"] == "New title"
     assert event["thread"]["resolved"] is True
-    assert event["thread"]["written_on"] == {"version": 1, "line": 1, "quote": QUOTE}
+    assert event["thread"]["written_on"] == {"version": 1, "line": 1, "quote": QUOTE} | NO_SPOT
     assert event["thread"]["now"] == {
         "state": "changed",
         "line": 1,

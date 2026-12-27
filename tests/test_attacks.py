@@ -44,7 +44,8 @@ from arty import access, app, db, docs
 NONE: frozenset[str] = frozenset()
 COLLECT = """if (top === self) {
     window.got = []
-    addEventListener("message", e => got.push(e.data))
+    // What the script that arty adds says is not part of an attack.
+    addEventListener("message", e => { if (e.data?.arty !== "place") got.push(e.data) })
     try { localStorage.setItem("note", "in the storage") } catch {}
 }"""
 AT_ONCE = 21
@@ -75,10 +76,11 @@ class Site:
             files = {"index.html": sent.encode()} if isinstance(sent, str) else sent
             docs.publish(connection, doc_id, "Mockup", "", 0, agent, files)
 
-    def visit(self) -> tuple[BrowserContext, Page]:
+    def visit(self, collect: bool = True) -> tuple[BrowserContext, Page]:
         context = self.browser.new_context(base_url=self.base, accept_downloads=True)
         context.add_cookies(self.cookies)
-        context.add_init_script(COLLECT)
+        if collect:
+            context.add_init_script(COLLECT)
         page = context.new_page()
         page.set_default_timeout(15000)
         return context, page

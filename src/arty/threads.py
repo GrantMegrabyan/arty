@@ -1,9 +1,10 @@
 import json
+import re
 import secrets
 import sqlite3
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import astuple, dataclass, replace
 from http import HTTPStatus
 from typing import Any
 
@@ -17,8 +18,30 @@ MAX_REQUEST_ID = 64
 SECONDS_TO_FOLLOW = 10.0
 SUMMARY = (
     "threads.id, resolved_at IS NOT NULL, threads.version, line, quote, now_line, now_text,"
-    " now_key = quote_key"
+    " now_key = quote_key, threads.file, threads.place, threads.x, threads.y,"
+    # Whether the file is still what it was, and null if the latest version has none of that name.
+    " (SELECT latest_file.hash = threads.file_hash FROM version_files AS latest_file"
+    " WHERE latest_file.doc_id = threads.doc_id AND latest_file.name = threads.file"
+    " AND n = (SELECT latest FROM docs AS own WHERE own.id = threads.doc_id))"
 )
+
+
+@dataclass(frozen=True)
+class Spot:
+    """Where a comment is in a page or a picture set. A page has places, and a picture x and y."""
+
+    file: str | None = None
+    place: str | None = None
+    x: float | None = None
+    y: float | None = None
+
+
+WHOLE = Spot()
+
+
+def valid_place(place: str) -> bool:
+    """A browser writes everything else in the address after # as %, such as %C3%A4."""
+    return re.fullmatch("#[!-~]{0,199}", place) is not None
 
 
 def start(
@@ -29,6 +52,7 @@ def start(
     body: str,
     request_id: str,
     author: Caller,
+    spot: Spot = WHOLE,
 ) -> tuple[int, dict[str, Any]]:
     while True:
         latest, written, newest = find_texts(db, doc_id, version)
@@ -48,16 +72,19 @@ def start(
             if find_texts(db, doc_id, version) != (latest, written, newest):
                 continue
             earlier = find_repeat(db, body, request_id, author)
-            place = (doc_id, version, block.line if block else None)
+            place = (doc_id, version, block.line if block else None, *astuple(spot))
             if earlier:
                 if earlier[1] or place != find_place(db, earlier[0]):
                     raise used_before()
                 return latest, load(db, "id = ?", earlier[0])[0]
-            thread_id = secrets.token_hex(8)
+            thread_id, file_hash = secrets.token_hex(8), find_file(db, doc_id, version, spot)
             db.execute(
-                "INSERT INTO threads (id, doc_id, version, line, person_id, agent_id, created_at)"
-                " VALUES (?, ?, ?, NULL, ?, ?, ?)",
-                (thread_id, doc_id, version, *author.author, moment()),
+                "INSERT INTO threads (id, doc_id, version, line, person_id, agent_id, created_at,"
+                " file, place, x, y, file_hash) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    *(thread_id, doc_id, version, *author.author, moment()),
+                    *(*astuple(spot), file_hash),
+                ),
             )
             if block and now:
                 db.execute(
@@ -70,6 +97,29 @@ def start(
                 )
             add_comment(db, doc_id, thread_id, body, request_id, author)
             return latest, load(db, "id = ?", thread_id)[0]
+
+
+def find_file(db: sqlite3.Connection, doc_id: str, version: int, spot: Spot) -> str | None:
+    """The hash of the file. The thread keeps it when the files of the version are dropped."""
+    if spot.file is None:
+        return None
+    row = db.execute(
+        "SELECT hash, kind FROM version_files JOIN versions USING (doc_id, n)"
+        " WHERE doc_id = ? AND n = ? AND name = ?",
+        (doc_id, version, spot.file),
+    ).fetchone()
+    wrong = None
+    if row is None:
+        wrong = f"Version {version} has no file of that name."
+    elif row[1] == "markdown":
+        wrong = "In a Markdown document, comment on the line of the picture."
+    elif spot.place is not None and not spot.file.endswith(".html"):
+        wrong = "Only an HTML file has a place."
+    elif spot.x is not None and row[1] != "pictures":
+        wrong = "x and y are for the pictures of a picture set."
+    if wrong:
+        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, "invalid", wrong)
+    return str(row[0])
 
 
 def reply(
@@ -160,12 +210,23 @@ def summary(
     now_line: int | None,
     text: str | None,
     same: int | None,
+    file: str | None,
+    place: str | None,
+    x: float | None,
+    y: float | None,
+    same_file: int | None,
 ) -> dict[str, Any]:
+    now = state(line, now_line, same)
+    if file is not None:
+        now = "removed" if same_file is None else "same" if same_file else "changed"
     return {
         "id": thread_id,
         "resolved": bool(resolved),
-        "written_on": {"version": version, "line": line, "quote": quote},
-        "now": {"state": state(line, now_line, same), "line": now_line, "text": text},
+        "written_on": {
+            **{"version": version, "line": line, "quote": quote},
+            **{"file": file, "place": place, "x": x, "y": y},
+        },
+        "now": {"state": now, "line": now_line, "text": text},
     }
 
 
@@ -282,9 +343,9 @@ def find_known_edits(db: sqlite3.Connection, doc_id: str, version: int) -> dict[
     return {int(line): new for line, new in json.loads(row[0]).items()} if row else None
 
 
-def find_place(db: sqlite3.Connection, thread_id: str) -> tuple[str, int, int | None] | None:
-    sql = "SELECT doc_id, version, line FROM threads WHERE id = ?"
-    row: tuple[str, int, int | None] | None = db.execute(sql, (thread_id,)).fetchone()
+def find_place(db: sqlite3.Connection, thread_id: str) -> tuple[Any, ...] | None:
+    sql = "SELECT doc_id, version, line, file, place, x, y FROM threads WHERE id = ?"
+    row: tuple[Any, ...] | None = db.execute(sql, (thread_id,)).fetchone()
     return row
 
 

@@ -6,7 +6,7 @@ import threading
 from typing import Any
 
 import pytest
-from conftest import AGENT, PERSON, Api, Client
+from conftest import AGENT, NO_SPOT, PERSON, Api, Client
 
 from arty import carry, docs, render, threads
 from arty.app import MAX_COMMENT_BODY
@@ -71,7 +71,7 @@ def test_a_thread(agent: Api, owner: Api, times: list[str]) -> None:
             "id": thread["id"],
             "doc": "a",
             "resolved": False,
-            "written_on": {"version": 1, "line": 3, "quote": HOUR},
+            "written_on": {"version": 1, "line": 3, "quote": HOUR} | NO_SPOT,
             "now": {"state": "same", "line": 3, "text": HOUR},
             "comments": [
                 {
@@ -106,7 +106,7 @@ def times_from(comment: dict[str, str]) -> str:
 )
 def test_any_line_of_a_block(owner: Api, line: int, first: int, quote: str) -> None:
     thread = start(owner, line)[1]
-    assert thread["written_on"] == {"version": 1, "line": first, "quote": quote}
+    assert thread["written_on"] == {"version": 1, "line": first, "quote": quote} | NO_SPOT
     assert thread["now"] == {"state": "same", "line": first, "text": quote}
 
 
@@ -120,7 +120,7 @@ def test_a_comment_on_the_whole_document(owner: Api, agent: Api) -> None:
     body = {"version": 1, "body": "All", "request_id": "r"}
     for answer in (start(owner, None), owner("POST", "/docs/a/threads", {**body, "line": None})):
         thread = answer[1]
-        assert thread["written_on"] == {"version": 1, "line": None, "quote": None}
+        assert thread["written_on"] == {"version": 1, "line": None, "quote": None} | NO_SPOT
     assert update(agent, "Else") == {"kept": [], "changed": [], "removed": []}
     assert now(agent, thread["id"]) == ("document", None, None)
     assert len(agent("GET", "/docs/a")[1]["threads"]) == 2
@@ -324,7 +324,7 @@ def test_a_text_through_its_versions(agent: Api, owner: Api) -> None:
             assert (state, line, " ".join(text.split())) == (*place[:2], place[2] or HOUR)
         reply(agent, thread, "Still here.", f"reply-{n}")
     body = agent("GET", f"/threads/{thread}")[1]
-    assert body["written_on"] == {"version": 1, "line": 3, "quote": HOUR}
+    assert body["written_on"] == {"version": 1, "line": 3, "quote": HOUR} | NO_SPOT
     assert len(body["comments"]) == 10
     assert agent("GET", f"/threads/{resolved}")[1]["resolved"] is True
 
@@ -356,7 +356,7 @@ def test_a_comment_on_an_older_version(agent: Api, owner: Api) -> None:
     update(agent, "New")
     update(agent, f"New\n\nMore\n\n{DAY}")
     thread = start(owner)[1]
-    assert thread["written_on"] == {"version": 1, "line": 3, "quote": HOUR}
+    assert thread["written_on"] == {"version": 1, "line": 3, "quote": HOUR} | NO_SPOT
     assert thread["now"] == {"state": "changed", "line": 5, "text": DAY}
     assert start(owner, 5)[1]["now"] == {"state": "removed", "line": None, "text": "one"}
     assert start(owner, 3, version=2)[1]["now"]["state"] == "same"
@@ -674,6 +674,7 @@ def test_no_comment_vanishes_after_any_edits(
                 "version": version,
                 "line": block.line,
                 "quote": block.text,
+                **NO_SPOT,
             }
             expected[thread["id"]] = thread["written_on"], [f"{step}"]
         if step % 5 == 0:

@@ -1,5 +1,5 @@
 import {copyText, icon, tools} from "./tools.js"
-import {holds, pageFrame} from "./page.js"
+import {hearPlace, holds, pageFrame} from "./page.js"
 import {pictureFolder, pictureSet} from "./pictures.js"
 import {main, params, el, link, button, author, date, api, alertBox, run, watch, reconcile} from "./app.js"
 
@@ -175,6 +175,8 @@ export async function reader(id) {
     const drafts = el("div")
     const panel = el("div", "panel")
     const stage = el("div", "stage")
+    // Where the page says it is, and the pictures of a set.
+    let said = null, set
     if (wide) showWide()
     else main.append(drafts, kicker, rendered, plain, end, sheet)
     function display() {
@@ -225,19 +227,27 @@ export async function reader(id) {
         if (old) caution.append(el("span", "older", "Older version · Read only. ", latest))
         main.append(stage, panel)
         if (dropped) return showDropped()
-        if (!page) return stage.append(pictureSet(doc))
+        if (!page) {
+            set = pictureSet(doc, old ? null : spot => open(null, null, null, false, spot), openThread)
+            return stage.append(set.view)
+        }
         // A page can take the focus, and with it what someone types into a comment. While they
         // are in the panel the frame is inert, so no click or key of theirs can lead into it.
         // If it has the focus even so, the page took it, and arty closes the page.
-        let field
-        const guard = () => {
-            // Firefox names the body, not the frame. In another window or tab, nothing has the focus.
-            if (!stage.inert || !document.hasFocus() || panel.contains(document.activeElement)) return
+        let field, deafen
+        const shut = reason => {
+            deafen?.()
+            said = null
             stage.replaceChildren(el("div", "ask", el("h2", "", "arty closed this page"),
-                el("p", "", "It took the keyboard while you were in the comments. Check what you wrote."),
+                el("p", "", reason),
                 button("Show it again", () => {
                     load().catch(e => { error.textContent = e.message })
                 }, "primary")))
+        }
+        const guard = () => {
+            // Firefox names the body, not the frame. In another window or tab, nothing has the focus.
+            if (!stage.inert || !document.hasFocus() || panel.contains(document.activeElement)) return
+            shut("It took the keyboard while you were in the comments. Check what you wrote.")
             setTimeout(() => field?.focus({preventScroll:true}))
         }
         document.addEventListener("focusin", e => {
@@ -256,7 +266,12 @@ export async function reader(id) {
             // The key in the address ends after some hours, so take a new one.
             const fresh = await api(path + "?html=comments&version=" + doc.version)
             if (!fresh.page_url) return showDropped()
-            stage.replaceChildren(pageFrame(fresh.page_url, doc.title))
+            const frame = pageFrame(fresh.page_url, doc.title)
+            deafen?.()
+            said = null
+            stage.replaceChildren(frame)
+            deafen = hearPlace(frame, fresh.files, place => { said = place },
+                () => shut("It sent arty too many messages. What you wrote is still there."))
         }
         stage.append(el("p", "ask", "Checking what this browser can hold back…"))
         holds().then(held => {
@@ -275,10 +290,13 @@ export async function reader(id) {
         stage.replaceChildren(el("div", "ask", el("h2", "", "The files of this version were dropped"),
             el("p", "", "The version can no longer be shown. Its comments are still here.")))
     }
-    function showPanel(shown) {
+    // For one comment on a picture, the panel goes away with it and uncovers the picture.
+    function showPanel(shown, forOne = false) {
         if (!shown && !sheet.hidden) close()
         if (busy) return
+        if (!shown && panel.contains(document.activeElement)) document.activeElement.blur()
         panel.hidden = !shown
+        panel.forOne = forOne
         if (!shown) stage.inert = false
         panel.showing(shown)
     }
@@ -343,6 +361,8 @@ export async function reader(id) {
     main.append(offer)
     let chosen, declined, passed, pressed = false, dragging = false, touch = false
     let opening, endsSelection = false
+    // The spot or place of the comment that is being written.
+    let pending = null
     let current, selected, returnTo, visible, busy = false
     let updateSheet, generation = 0
     function lineOf(t) {
@@ -356,7 +376,45 @@ export async function reader(id) {
         control.focus({preventScroll:true})
     }
     function openThread(t) {
+        if (set && t.written_on.file && inThisVersion(t)) set.open(t.written_on.file)
         open(lineOf(t), t)
+    }
+    // Whether the file that was commented on is the one shown here.
+    function inThisVersion(t) {
+        return old || t.now.state === "same"
+    }
+    function drawSpots() {
+        if (!set) return
+        const spots = [], counts = new Map()
+        // The numbers count all spots, so that they stay when a thread is resolved.
+        doc.threads.filter(t => t.written_on.x !== null).forEach((t, i) => { t.label = String(i + 1) })
+        for (const t of visible) {
+            const {file, x, y} = t.written_on
+            if (!file || !inThisVersion(t)) continue
+            counts.set(file, (counts.get(file) || 0) + 1)
+            if (x !== null) spots.push({file, x, y, label: t.label, thread: t})
+        }
+        if (pending) spots.push(pending)
+        set.mark(spots, sheet.hidden ? null : current, counts)
+    }
+    // A page says its own place, so arty shows it only as text and never as an address.
+    function placeText({file, place, x, y}) {
+        const text = place ? file + " " + place : file
+        const words = el("code", "", text)
+        const at = part => Math.round(part * 100) + "%"
+        return el("span", "place", words, x === null || x === undefined ? "" :
+            " " + at(x) + " from the left, " + at(y) + " from the top")
+    }
+    function writtenOn(t) {
+        const {file, version, place} = t.written_on
+        const line = el("p", "where", t.label ? el("b", "", t.label + " ") : "", "On ",
+            placeText(t.written_on))
+        if (place && t.comments[0].by.kind === "person") line.append(", as the page said")
+        line.append(". ")
+        if (old || version === doc.version) return line
+        line.append({same: "The same file as in ", changed: "The file has changed since ",
+            removed: "The file is gone since ", earlier: "Written on "}[t.now.state], original(t), ".")
+        return line
     }
     const margin = matchMedia("(min-width: 1140px)")
     const notes = new Map()
@@ -421,6 +479,7 @@ export async function reader(id) {
         prev.disabled = next.disabled = !visible.length
         const label = doc.threads.filter(t => !t.resolved).length + " open"
         if (count.textContent !== label) count.textContent = label
+        drawSpots()
         const waiting = visible.filter(t => !t.resolved && t.comments.at(-1).by.kind === "agent")
         totals.replaceChildren("· " + label)
         if (waiting.length) totals.append(el("b", "", ", " + waiting.length + " await you"))
@@ -495,6 +554,7 @@ export async function reader(id) {
             for (const t of threads) {
                 const row = rows.get(t.id) || el("div", "row",
                     button(t.written_on.quote || t.comments[0].body, () => openThread(t), "excerpt"),
+                    t.written_on.file ? writtenOn(t) : "",
                     removed ? original(t) : "", el("span", "counts"))
                 row.key = t.id
                 const text = t.comments.length + (t.comments.length === 1 ? " comment" : " comments")
@@ -777,8 +837,9 @@ export async function reader(id) {
         selected?.classList.remove("selected")
         main.classList.remove("reading")
         updateSheet = null
-        current = selected = null
+        current = selected = pending = null
         markers()
+        if (panel.forOne) showPanel(false)
         returnTo?.focus({preventScroll:true})
     }
     document.addEventListener("keydown", e => {
@@ -856,8 +917,9 @@ export async function reader(id) {
     viewport.addEventListener("resize", followOffer)
     viewport.addEventListener("scroll", followOffer)
 
-    function open(line, t, saved, keepPlace = false) {
+    function open(line, t, saved, keepPlace = false, spot = null) {
         if (busy) return
+        pending = null
         if (!keepPlace) sheet.classList.remove("pinned")
         if (sheet.hidden) returnTo = blocks.get(line) || document.activeElement
         selected?.classList.remove("selected")
@@ -865,13 +927,13 @@ export async function reader(id) {
         selected = blocks.get(line)
         selected?.classList.add("selected")
         main.classList.add("reading")
-        if (wide) showPanel(true)
+        if (wide) showPanel(true, !!set && (panel.hidden || panel.forOne))
         sheet.hidden = false
         const body = el("div", "conversation")
         const dismiss = button("×", close)
         dismiss.ariaLabel = "Close discussion"
         const heading = t ? (t.resolved ? "Resolved" : "Discussion") :
-            line === null ? "Comment on document" : "Comment on passage"
+            spot ? "Comment on a spot" : line === null ? "Comment on document" : "Comment on passage"
         const header = el("div", "head", el("strong", "", heading), dismiss)
         sheet.replaceChildren(header, body)
         const tabs = el("div", "tabs")
@@ -885,14 +947,15 @@ export async function reader(id) {
                 if (busy) return
                 open(line, null, null, true)
             }), dismiss)
-            if (!old && ["changed", "removed", "earlier"].includes(t.now.state)) {
+            if (!old && !t.written_on.file && ["changed", "removed", "earlier"].includes(t.now.state)) {
                 body.append(el("p", "notice", t.now.state === "changed" ?
                     "The text has changed since " : t.now.state === "earlier" ?
                     "Written on " : "Text removed since ", original(t)),
                     el("blockquote", "", t.written_on.quote))
             }
+            if (t.written_on.file) body.append(writtenOn(t))
         } else if (selected) body.append(el("blockquote", "passage", passageText(selected)))
-        const controls = !old && compose(line, t, header, saved, body)
+        const controls = !old && compose(line, t, header, saved, body, spot)
         const buttons = new Map()
         let shown = 0
         updateSheet = () => {
@@ -933,9 +996,9 @@ export async function reader(id) {
         dismiss.focus({preventScroll:true})
     }
 
-    function compose(line, t, header, saved, body) {
+    function compose(line, t, header, saved, body, spot) {
         const target = t ? "threads/" + encodeURIComponent(t.id) : path
-        const storage = saved || key + (t ? target : doc.version + ":" + line)
+        const storage = saved || key + (t ? target : doc.version + ":" + (spot ? "spot" : line))
         const field = el("textarea")
         field.placeholder = t ? "Write a reply…" : "Write a comment…"
         field.ariaLabel = field.placeholder
@@ -949,19 +1012,48 @@ export async function reader(id) {
                 (draft.line ? ", line " + draft.line : "")
         }
         field.value = draft?.body || ""
+        // What the page says is taken once, here, so that nothing it sends later changes the comment.
+        const earlier = draft?.file && !spot && {file: draft.file, place: draft.place, x: draft.x, y: draft.y}
+        const on = !t && (spot || earlier || (page && !saved && said)) || null
+        let included = !!(spot || earlier || (on && !draft))
+        if (on) {
+            const choice = el("input")
+            choice.type = "checkbox"
+            choice.checked = included
+            choice.onchange = () => {
+                if (busy) return void (choice.checked = included)
+                included = choice.checked
+                showPending()
+                if (field.value) keep()
+                drawSpots()
+            }
+            const from = on.x === null || on.x === undefined ? "The page says it is at " : "On "
+            body.append(el("label", "where", choice, el("span", "", from, placeText(on))))
+            showPending()
+        }
+        function showPending() {
+            pending = included && on.x !== null && on.x !== undefined &&
+                (!saved || draft.version === doc.version) ? on : null
+        }
+        function keep() {
+            const {version, line: was} = draft || {}
+            draft = {body: field.value, request_id: crypto.randomUUID()}
+            if (!t) {
+                draft.version = version ?? doc.version
+                draft.line = line ?? was
+                if (included) Object.assign(draft, on)
+            }
+            sessionStorage.setItem(storage, JSON.stringify(draft))
+        }
+        if (spot && draft) keep()
         send.disabled = !field.value.trim()
         field.oninput = () => {
             const follow = phone.matches && t && atBottom(body)
             grow(field)
             if (follow) body.scrollTop = body.scrollHeight
-            draft = {...draft, body:field.value, request_id:crypto.randomUUID()}
-            if (!t) {
-                draft.version ??= doc.version
-                if (line != null) draft.line = line
-            }
+            keep()
             send.disabled = !field.value.trim()
-            if (field.value) sessionStorage.setItem(storage, JSON.stringify(draft))
-            else sessionStorage.removeItem(storage)
+            if (!field.value) sessionStorage.removeItem(storage)
         }
         field.onkeydown = e => {
             if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing || e.keyCode === 229) return
@@ -978,7 +1070,7 @@ export async function reader(id) {
                 if (t) Object.assign(t, result, {now:t.now})
                 else {
                     if (result.latest !== doc.version) {
-                        result.now = saved && result.written_on.line !== null ?
+                        result.now = saved && (result.written_on.line !== null || result.written_on.file) ?
                             {line:null, state:"earlier"} : {line, state:"same"}
                     }
                     const found = doc.threads.find(other => other.id === result.id)
@@ -1079,6 +1171,7 @@ export async function reader(id) {
                     line:thread.written_on.line, state:"same"
                 }
                 else if (thread.written_on.line !== null) continue
+                else if (thread.written_on.file) thread.now = {line:null, state:"earlier"}
             }
             if (existing) Object.assign(existing, thread)
             else doc.threads.push(thread)

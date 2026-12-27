@@ -298,11 +298,12 @@ def test_the_test_frames(client: Client) -> None:
     ],
 )
 def test_where_the_added_script_goes(before: str, after: str) -> None:
-    script = f"<script>{pages.STORAGE}</script>"
-    assert pages.with_storage(before + after).decode() == before + script + after
+    place = pages.PLACE.replace("NAME", "more/b.html")
+    script = f"<script>{pages.STORAGE};{place}</script>"
+    assert pages.with_scripts("more/b.html", before + after).decode() == before + script + after
 
 
 def test_many_comments_before_the_page_take_no_time() -> None:
     started = time.monotonic()
-    pages.with_storage("<!---->" * (files.MAX_TEXT // 7))
+    pages.with_scripts("index.html", "<!---->" * (files.MAX_TEXT // 7))
     assert time.monotonic() - started < 5

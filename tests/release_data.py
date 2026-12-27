@@ -35,8 +35,8 @@ REPORT = "# Report\n\n![Before](before.gif)\n"
 
 
 def write(agent: Api, owner: Api, upload: Callable[[bytes], object]) -> None:
-    def start(doc: str, line: int | None, body: str) -> str:
-        comment = {"version": 1, "line": line, "body": body, "request_id": body}
+    def start(doc: str, line: int | None, body: str, **spot: object) -> str:
+        comment = {"version": 1, "line": line, "body": body, "request_id": body, **spot}
         return str(owner("POST", f"/docs/{doc}/threads", comment)[1]["id"])
 
     agent.publish("cache-design", FIRST, 0, "Cache design")
@@ -56,10 +56,13 @@ def write(agent: Api, owner: Api, upload: Callable[[bytes], object]) -> None:
         assert agent("PUT", "/docs/settings-page", page)[0] in (200, 201)
         if not base:
             start("settings-page", None, "Larger, please.")
+            start("settings-page", None, "Too wide.", file="index.html", place="#settings")
 
     files = {"before.gif": upload(PICTURE), "after.svg": DRAWING}
     pictures = {"title": "Before and after", "files": files, "base": 0}
     assert agent("PUT", "/docs/before-after", pictures)[0] == 201
+    start("before-after", None, "This edge.", file="before.gif", x=0.25, y=0.5)
+    start("before-after", None, "Good drawing.", file="after.svg")
     report = {"title": "Report", "markdown": REPORT, "files": files, "base": 0}
     assert agent("PUT", "/docs/report", report)[0] == 201
 

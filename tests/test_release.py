@@ -93,6 +93,7 @@ def test_the_next_released_database(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert f"PRAGMA user_version={len(db.MIGRATIONS)};" in made
     listed = open_released(made, tmp_path, monkeypatch)
     assert {"settings-page", "before-after", "report"} <= set(listed)
+    assert "'#settings'" in made and "0.25,0.5" in made
 
 
 def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -102,7 +103,19 @@ def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     path, fresh = tmp_path / "arty.db", tmp_path / "fresh.db"
     with closing(sqlite3.connect(path)) as connection:
         connection.executescript(sql)
+        connection.row_factory = sqlite3.Row
+        before = {
+            table: [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY seq")]
+            for table in ("threads", "comments")
+        }
     db.upgrade(path)
+    with closing(db.connect(path)) as connection:
+        connection.row_factory = sqlite3.Row
+        for table, rows in before.items():
+            after = [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY seq")]
+            assert rows and [{name: row[name] for name in rows[0]} for row in after] == rows
+            added = set(after[0]) - set(rows[0])
+            assert all(row[name] is None for row in after for name in added)
     db.upgrade(fresh)
     with closing(db.connect(path)) as old, closing(db.connect(fresh)) as new:
         assert db.schema(old) == db.schema(new)
@@ -117,12 +130,15 @@ def open_released(sql: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         "SELECT id, length(CAST(search AS BLOB)), search_bytes FROM docs"
     ):
         assert counted == (stored if doc_id in ("settings-page", "before-after") else 0)
+    spots = client.rows("SELECT 1 FROM threads WHERE file IS NOT NULL") != []
     if listed:
-        assert listed.pop("settings-page") == (2, 1)
+        assert listed.pop("settings-page") == (2, 1 + spots)
         read_page(client, owner)
     if listed:
-        assert listed == {"before-after": (1, 0), "report": (1, 0)}
+        assert listed == {"before-after": (1, 2 * spots), "report": (1, 0)}
         read_pictures(owner)
+    if spots:
+        read_spots(owner)
     threads = owner("GET", "/docs/cache-design")[1]["threads"]
     assert [
         (thread["now"]["state"], thread["resolved"], [c["body"] for c in thread["comments"]])
@@ -150,9 +166,23 @@ def read_page(client: Client, owner: Api) -> None:
             assert sha256(source).hexdigest() == file["sha256"]
         status, shown, _ = get(client, doc["page_url"])
         assert status == 200 and shown.endswith(b"<h1>Settings</h1><p>" + text)
-        [thread] = doc["threads"]
+        thread = doc["threads"][0]
         assert [comment["body"] for comment in thread["comments"]] == ["Larger, please."]
         assert thread["written_on"]["version"] == 1
+
+
+def read_spots(owner: Api) -> None:
+    found = [
+        (*thread["written_on"].values(), thread["now"]["state"])
+        for doc_id in ("settings-page", "before-after")
+        for thread in owner("GET", f"/docs/{doc_id}")[1]["threads"]
+    ]
+    assert found == [
+        (1, None, None, None, None, None, None, "document"),
+        (1, None, None, "index.html", "#settings", None, None, "changed"),
+        (1, None, None, "before.gif", None, 0.25, 0.5, "same"),
+        (1, None, None, "after.svg", None, None, None, "same"),
+    ]
 
 
 def read_pictures(owner: Api) -> None:

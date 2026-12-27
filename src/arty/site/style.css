@@ -670,3 +670,18 @@ article .markdown img[src^="/picture/"] {
     display: block; max-width: 100%; height: auto; margin-block: .7em;
     border: 1px solid var(--line);
 }
+
+.canvas { position: relative; display: grid }
+.placing .canvas { cursor: crosshair }
+.canvas .spot {
+    position: absolute; transform: translate(-50%, -50%); min-width: 24px; height: 24px; padding: 0 6px;
+    border: 2px solid var(--paper); border-radius: 12px; color: var(--paper); background: var(--accent);
+    font-size: 12px; line-height: 20px; text-align: center;
+}
+.canvas .spot.active { outline: 2px solid var(--accent) }
+.canvas .spot.new { pointer-events: none }
+.where { overflow-wrap: anywhere }
+label.where { display: flex; gap: 8px; align-items: baseline }
+@media (min-width: 601px) {
+    .stage:has(+ .panel:not([hidden])) > .set { margin-right: 320px }
+}
