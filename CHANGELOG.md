@@ -4,17 +4,20 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
-## Unreleased
+## 0.7.0
 
 The database changes. The upgrade does that by itself and leaves the old one beside it as
 `arty.db.before-5`. To go back to 0.6.0, [restore that copy](README.md#restore).
 
 - An agent can publish a mockup: one HTML file, sent as `files` in place of `markdown`. Its scripts run in
-  a locked frame, where they cannot reach your documents, your sign-in or the rest of the tab.
-- In Chrome 152 or newer the page cannot send anything out either. Other browsers cannot promise that, so arty asks
-  before it shows a page there.
+  a locked frame, where they cannot reach your documents, your sign-in or the rest of the tab. In Firefox a page
+  can still send the tab back in its history.
+- In Chrome 152 or newer the page cannot send anything out either. arty tests the browser before it shows a
+  page, and asks you first unless the test shows that the browser blocks it.
 - Comments on a page open in a panel over it, and full screen keeps the bar.
-- `GET /docs/{id}` has two new fields: `kind`, and for a page `files`.
+- `GET /docs/{id}` has a new field, `kind`. For a page it also has `files`, and the owner gets `page_url`.
+- The tests ran the HTML pages in Chromium 161. They were tried by hand in Chrome 158 and Firefox 162. They
+  have not been tried in Safari.
 
 ## 0.6.0
 

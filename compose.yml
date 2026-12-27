@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/grantmegrabyan/arty:0.6.0
+    image: ghcr.io/grantmegrabyan/arty:0.7.0
     build: .
     restart: unless-stopped
     environment:
