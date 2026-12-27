@@ -59,12 +59,12 @@ def inside(page: Page) -> Frame:
     return frame
 
 
-def say(page: Page, frame: Frame, message: Any) -> None:
+def say(page: Page, frame: Frame, message: Any, how: str = SAY) -> None:
     """Returns when arty has had the message."""
     count = "addEventListener('message', () => { heard++ })"
     page.evaluate(f"() => {{ window.heard ??= ({count}, 0) }}")
     before = page.evaluate("heard")
-    frame.evaluate(SAY, message)
+    frame.evaluate(how, message)
     page.wait_for_function("n => heard > n", arg=before)
 
 
@@ -89,6 +89,11 @@ def test_only_the_exact_message_counts(site: Site) -> None:  # noqa: F811
             say(page, frame, lie)
             assert (comment(page) == "index.html #true") == (not off), lie
             page.get_by_label("Close discussion").click()
+        # An array can have the right names too.
+        say(page, frame, {**TRUE, "file": "index.html", "hash": "#true"})
+        say(page, frame, TRUE, "all => parent.postMessage(Object.assign([], all), '*')")
+        assert (comment(page) == "index.html #true") == (not off)
+        page.get_by_label("Close discussion").click()
         others: list[Any] = [None, 1, "place", [TRUE], {}]
         for odd in others:
             if not off:

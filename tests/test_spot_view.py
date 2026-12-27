@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from conftest import Api
 from pages import Server
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 from test_pages import browser, page, server, visitor  # noqa: F401
 from test_picture_view import WIDTHS, large, publish, shows
 
@@ -168,6 +168,35 @@ def test_a_draft_moves_to_the_next_spot(page: Page, server: Server) -> None:  # 
     expect(page.locator("aside section")).to_contain_text("Darker")
     [(_, _, x, y)] = spots(server.agent)
     assert (x, y) == pytest.approx((0.4, 0.6), abs=NEAR)
+
+
+@pytest.mark.parametrize("moved", [0, 0.2])
+def test_a_comment_whose_answer_was_lost(page: Page, server: Server, moved: float) -> None:  # noqa: F811
+    """After a reload, the same words on the same spot are the same comment."""
+    publish(server.agent)
+
+    def lose(route: Route) -> None:
+        if route.request.method == "POST":
+            route.fetch()
+            route.abort("connectionreset")
+        else:
+            route.fallback()
+
+    enlarge(page, 1360)
+    page.route("**/docs/shown/threads*", lose)
+    pick(page, 0.25, 0.25)
+    page.locator("textarea").fill("Darker")
+    page.keyboard.press("Control+Enter")
+    expect(page.locator("aside .primary")).to_have_text("Retry")
+    [first] = spots(server.agent)
+    page.unroute("**/docs/shown/threads*")
+    page.reload()
+    page.locator(".grid button").first.click()
+    shows(page, "before.png")
+    pick(page, 0.25 + moved, 0.25)
+    page.locator("textarea").press("Control+Enter")
+    expect(page.locator("aside section")).to_contain_text("Darker")
+    assert len(spots(server.agent)) == (2 if moved else 1) and first in spots(server.agent)
 
 
 def test_a_spot_can_be_left_out(page: Page, server: Server) -> None:  # noqa: F811

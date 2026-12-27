@@ -66,7 +66,7 @@ export function hearPlace(frame, files, remember, stop) {
 }
 
 function placeIn(data, files) {
-    const valid = data && typeof data === "object" && data.arty === "place" &&
+    const valid = data && Object.getPrototypeOf(data) === Object.prototype && data.arty === "place" &&
         typeof data.file === "string" && Object.hasOwn(files, data.file) && data.file.endsWith(".html") &&
         typeof data.hash === "string" && /^(#[!-~]{0,199})?$/.test(data.hash) &&
         Object.keys(data).length === 3

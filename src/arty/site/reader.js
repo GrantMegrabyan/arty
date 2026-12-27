@@ -1045,7 +1045,8 @@ export async function reader(id) {
             }
             sessionStorage.setItem(storage, JSON.stringify(draft))
         }
-        if (spot && draft) keep()
+        // On the same spot it is the same comment, which may have arrived although no answer came.
+        if (spot && draft && ["file", "x", "y"].some(part => draft[part] !== spot[part])) keep()
         send.disabled = !field.value.trim()
         field.oninput = () => {
             const follow = phone.matches && t && atBottom(body)
