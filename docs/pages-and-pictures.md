@@ -1,0 +1,170 @@
+# Plan: HTML pages and pictures
+
+Nothing here is built yet. An agent should be able to show mockups and screenshots in arty and
+get comments on them. Today [no script from a document
+runs](design.md#documents-are-untrusted). That stays so for Markdown. A page is a new
+kind of document whose scripts run in a locked frame.
+
+## What keeps a page locked in
+
+A page may hold anything, even text copied from a website. All of these apply at once:
+
+1. **A sandboxed frame.** `sandbox="allow-scripts allow-forms"`, never `allow-same-origin`. arty's cookie,
+   storage and pages are then out of reach.
+2. **A policy on the page's own response.** It allows inline code and the page's own files, and has
+   `connect-src 'none'`, `form-action 'none'` and the same `sandbox`. It names the full address:
+   [Safari had a fault with `'self'` in a sandbox](https://bugs.webkit.org/show_bug.cgi?id=223848).
+3. **`frame-src BASE_URL/page/` on arty's pages.** Otherwise a page could send data by moving its frame to
+   another site. arty's own policy changes only here.
+4. **`Connection-Allowlist: (response-origin)`** on the page. It covers what the policy misses: WebRTC,
+   name lookups and early connections.
+5. **An address with a key.** Files are at `/page/{key}/{name}`. The key is an HMAC over document,
+   version and a 12-hour expiry, with a secret new at each start. It stands in for the cookie, which a
+   sandboxed page's requests lack, and opens only that version's files.
+
+We tried 44 attacks with a signed-in owner, the main setups also after a real click. Without protection all
+worked except speculation rules, so that one proves nothing.
+
+| Setup | Read, write or act as the owner | Take over the tab, pop-ups, downloads | Send data out |
+| --- | --- | --- | --- |
+| Another address alone | Stopped | Work | Works |
+| Sandbox alone | Stopped | Stopped | Works |
+| Policy alone (2 and 3) | arty's page can be read and changed | Work | WebRTC, lookups, early connections |
+| 1, 2, 3 and 5 | Stopped | Stopped | WebRTC, lookups, early connections |
+| All five, Chrome 158 | Stopped | Stopped | Stopped |
+
+**Safari was not tried.** It has 1, 2 and 3, and
+[no announced support](https://github.com/WebKit/standards-positions/issues/583) for 4, so expect the fourth
+row, as Firefox 162 showed for WebRTC. Run the attacks there before calling it safe.
+
+**What is left:**
+
+- Without 4, a hostile page can send out what you type into it and when you opened it. A second address
+  changes nothing. So the bar says "Do not type anything private into this page". It drops the words only if a
+  test frame with an empty allowlist is refused a request that arty itself can make. That told Chrome and
+  Firefox apart.
+- A page can draw a false sign-in. The bar stays above it, names the publisher and says that arty never asks
+  for a password there.
+- A flaw in the browser's sandbox would expose arty. A second address, which can be added later, would be
+  a further wall, but costs every user a name and a certificate.
+- A page can keep the processor busy, and in Firefox send the tab back.
+
+**Messages from the frame.** arty takes one kind, from step 4 on, and ignores all others. `event.source` must be the
+frame's own window, since the origin is only `"null"`. The data must be
+`{arty: "place", file, hash}` and nothing more: `file` is a name in this version, and `hash` is empty or
+starts with `#`, has at most 200 characters and no control characters. arty keeps the last one and shows it
+as text in the comment dialog, nothing else. It sends the page no messages. The test frame's answer is
+checked the same way.
+
+**Opened directly,** a `/page/` address redirects to the document in arty. HTML is served only when
+`Sec-Fetch-Dest` is `iframe`, so an old browser without it shows nothing.
+
+**Inside a page:**
+
+| Works | Does not |
+| --- | --- |
+| Inline and own scripts, modules, styles, fonts, pictures | Anything from another server, such as web fonts |
+| Links between its files, `#` addresses, frames of them | Links to other sites, pop-ups, `alert`, downloads |
+| Forms handled by a script | Forms sent to a server, `fetch` |
+| `localStorage`, in memory until the next page load | Data kept between loads |
+
+`localStorage` throws in a sandbox, which breaks many mockups. So arty adds a stand-in script to the HTML it
+serves, not to the stored file.
+
+## Publishing
+
+`PUT /docs/{id}` gets the field `files`. With `index.html` in it the document is a page, with only pictures
+a picture set, and beside `markdown` it holds that document's pictures. A document keeps its kind. `base`,
+versions, the 409, safe repeats, tokens and events work as today.
+
+One HTML file is sent as text:
+
+```sh
+jq -n --rawfile page mockup.html '{title: "Settings", files: {"index.html": $page}, base: 0}' |
+  curl -X PUT -H "Authorization: Bearer $token" --json @- $site/api/v1/docs/settings
+```
+
+Several files, or pictures, are first uploaded under their SHA-256, unchanged ones not again:
+
+```sh
+hash=$(sha256sum b.png | cut -d' ' -f1)
+curl -X PUT -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+  --data-binary @b.png $site/api/v1/files/$hash
+curl -X PUT -H "Authorization: Bearer $token" $site/api/v1/docs/shots \
+  --json '{"title": "After", "files": {"b.png": {"sha256": "…"}}, "base": 0}'
+```
+
+- **Names** are `a-z`, `0-9`, `.`, `_` and `-`, with `/` for folders. The ending sets the type: `html`, `css`, `js`,
+  `json`, `svg`, `png`, `jpg`, `webp`, `gif`, `woff2`.
+- **Limits:** 1 MiB for HTML sent as text, 5 MiB for an uploaded file, 100 files and 30 MiB for a version, 1 GiB for all
+  files. All fit today's 7 MB request.
+- **Reading:** `GET /docs/{id}` lists `files` with their hashes, and gives the owner a `page_url`.
+  `?format=raw&file=index.html` returns a file as plain text or an attachment, never as a page.
+
+## Pictures
+
+In Markdown, `![Before](before.png)` shows the file of that name. Other addresses stay as they are.
+
+A picture set opens as a grid with names, in the order sent. A click opens one at full width. Arrow keys
+swap pictures in place, so a difference shows as a jump. Two can stand side by side.
+
+## Comments
+
+1. **On the whole document,** as today.
+2. **On a file and its state.** The added script reports the file and `#` address. The dialog shows both before
+   you send, because the page could lie.
+3. **On a spot of a picture,** as fractions of its width and height.
+
+The agent gets them in `written_on`:
+
+```json
+{"version": 2, "line": null, "quote": null, "file": "b.html", "place": "#settings", "x": null, "y": null}
+```
+
+`now` compares the file with the latest version by hash: `same`, `changed` or `removed`. arty does not guess
+where a spot moved, and links to the version commented on.
+
+## Reading
+
+The page gets the full width of the window, also on a phone, below a bar of about 36 pixels. Comments open
+over it in a 320 pixel panel. Full screen keeps the bar. A page follows the computer's light or dark setting,
+not arty's theme.
+
+## Storage
+
+Files go in the database, so one backup still holds everything.
+
+| Table | Change |
+| --- | --- |
+| `files` | New: `hash` (key), `data`, `created_at` |
+| `version_files` | New: `doc_id`, `n`, `name`, `hash`, `position` |
+| `versions` | `kind`, `markdown` unless said otherwise. A page has empty `markdown` |
+| `threads` | In step 4: `file`, `place`, `x`, `y`, all may be null |
+
+Backups and upgrade copies grow with the files. A folder beside the database would need a second, matching
+backup.
+
+Only uploads that no version names within a day are removed by themselves. The owner can drop an old version's
+files, and its row and comments stay. SQLite reuses the space, but its file does not shrink.
+
+**Going back** to the version before step 1: it refuses the newer database and does not start. Restoring the
+copy the upgrade left, `arty.db.before-5`, worked when we tried it. What was written since is then only in
+`arty.db.before-restore-1`. Step 4 changes the schema again.
+
+## Steps
+
+Each step is a release. Sizes are lines of code and of tests.
+
+1. **One HTML file.** `files` with `index.html` as text, the locked frame, the bar, full screen, comments on
+   the whole. The attacks become tests. Markdown rendering is untouched. 300 and 250.
+2. **Several files.** Uploads, limits, removal of unused uploads, dropping an old version's files. 250 and 250.
+3. **Pictures** in Markdown, and picture sets. 250 and 150.
+4. **Comments on a file, a state and a spot.** 250 and 200.
+
+## What stays out
+
+A second address, outside servers, zip files, video, public links, pages inside Markdown, comments
+on an element of a page, and marking differences between pictures.
+
+Ideas came from [Open Artifact](https://github.com/iBala/open-artifact), a sandboxed frame on one address, and
+[byagent](https://github.com/anup-a/byagent), keys in addresses and uploads by hash.
