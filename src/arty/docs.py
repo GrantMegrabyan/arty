@@ -119,6 +119,10 @@ def find_files(db: sqlite3.Connection, doc_id: str, version: int) -> dict[str, s
     return dict(db.execute(sql, (doc_id, version)))
 
 
+def hashes_of(doc: dict[str, Any]) -> dict[str, str]:
+    return {name: file["sha256"] for name, file in doc["files"].items()}
+
+
 def read_file(db: sqlite3.Connection, doc_id: str, version: int, name: str) -> bytes | None:
     row = db.execute(
         "SELECT data FROM version_files JOIN files USING (hash)"

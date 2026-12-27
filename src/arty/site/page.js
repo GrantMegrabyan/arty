@@ -1,10 +1,11 @@
-// A page is loaded unasked only when Connection-Allowlist stops both a request and
-// WebRTC in a test frame, and the same frame without it can do both. A request alone
-// may fail by chance. WebRTC finds its own address without a server.
+// A page is loaded unasked only when the browser enforces Connection-Allowlist. The header of
+// the first frame allows one address and refuses another, and the frame asks for them in turn.
+// A lost connection cannot fail every second request and no other. The control has no header.
+// WebRTC only counts against the browser: a frame under the header must not find an address.
 export async function holds() {
     const [tested, control] = await Promise.all([ask("index"), ask("control")])
-    return tested?.sent === false && tested.found === false &&
-        control?.sent === true && control.found === true
+    return tested?.answers === "10101010" && !tested.found &&
+        control?.answers === "11111111" && control.found
 }
 
 function ask(name) {
@@ -23,7 +24,7 @@ function ask(name) {
         function hear({source, origin, data}) {
             if (source !== test.contentWindow || origin !== "null") return
             const valid = data && typeof data === "object" && data.arty === "check" &&
-                typeof data.sent === "boolean" && typeof data.found === "boolean" &&
+                typeof data.answers === "string" && typeof data.found === "boolean" &&
                 Object.keys(data).length === 3
             done(valid ? data : undefined)
         }

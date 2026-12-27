@@ -250,9 +250,7 @@ def read_doc(call: Call) -> Answer:
     if html != "0":
         render_comments(doc["threads"])
     if doc["kind"] == "page" and call.caller.kind == "person":
-        key = call.keys.make(
-            doc["id"], doc["version"], docs.find_files(call.db, doc["id"], doc["version"])
-        )
+        key = call.keys.make(doc["id"], doc["version"], docs.hashes_of(doc))
         doc["page_url"] = f"{call.base_url}/page/{key}/{pages.INDEX}"
     return Answer(HTTPStatus.OK, call.with_url(doc))
 
@@ -443,6 +441,8 @@ def page(environ: "WSGIEnvironment", database: Path, base_url: str, keys: pages.
     if named is None:
         raise access.not_found("page")
     with closing(db.connect(database)) as connection:
+        # One transaction, so that nobody can replace the page between the check and the reading.
+        connection.execute("BEGIN")
         if not keys.opens(key, docs.find_files(connection, *named)):
             raise access.not_found("page")
         data = docs.read_file(connection, *named, name)

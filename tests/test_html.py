@@ -1,4 +1,5 @@
 import hmac
+import threading
 import time
 from hashlib import sha256
 from typing import Any
@@ -224,6 +225,33 @@ def test_a_key_ends_with_its_document(client: Client, agent: Api, owner: Api) ->
     assert get(client, page_url(owner))[0] == 200
 
 
+def test_a_page_replaced_while_it_is_read(
+    client: Client, agent: Api, owner: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish(agent)
+    url = page_url(owner)
+    opens = pages.Keys.opens
+
+    def replace() -> None:
+        assert owner("DELETE", "/docs/mockup")[0] == 204
+        assert publish(agent, html="Replaced")[0] == 201
+
+    replacing = threading.Thread(target=replace)
+
+    def slow(keys: pages.Keys, key: str, files: dict[str, str]) -> bool:
+        opened = opens(keys, key, files)
+        if not replacing.ident:
+            replacing.start()
+            replacing.join(0.5)
+        return opened
+
+    monkeypatch.setattr(pages.Keys, "opens", slow)
+    status, body, _ = get(client, url)
+    replacing.join()
+    assert (status, b"Replaced" in body) == (200, False)
+    assert get(client, url)[0] == 404
+
+
 def test_only_the_signature_stops_a_changed_key(
     client: Client, agent: Api, owner: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -251,7 +279,7 @@ def test_the_test_frames(client: Client) -> None:
     answers = {name: get(client, f"/page/check/{name}.html") for name in ("index", "control")}
     (_, tested, headers), (_, control, others) = answers.values()
     assert tested == control
-    assert headers.pop("Connection-Allowlist") == "()"
+    assert headers.pop("Connection-Allowlist") == f'("{BASE_URL}/health")'
     assert headers == others
     assert "sandbox allow-scripts" in headers["Content-Security-Policy"]
     assert get(client, "/page/check/other.html")[0] == 404

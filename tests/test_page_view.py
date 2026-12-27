@@ -28,11 +28,12 @@ def answer(message: str) -> str:
     return f'<script>parent.postMessage({message}, "*")</script>'
 
 
-def said(sent: str, found: str) -> str:
-    return f'{{arty: "check", sent: {sent}, found: {found}}}'
+def said(answers: str, found: str) -> str:
+    return f'{{arty: "check", answers: {answers}, found: {found}}}'
 
 
-BLOCKED, SENT = said("false", "false"), said("true", "true")
+IN_TURN, ALL = '"10101010"', '"11111111"'
+BLOCKED, SENT = said(IN_TURN, "false"), said(ALL, "true")
 
 
 def answers(page: Page, tested: str, control: str) -> None:  # noqa: F811
@@ -65,15 +66,17 @@ def test_a_browser_that_holds_the_page_shows_it(mockup: Page, server: Server, wi
     [
         (SENT, SENT),
         (BLOCKED, BLOCKED),
-        (said("false", "true"), SENT),
-        (said("true", "false"), SENT),
-        (BLOCKED, said("true", "false")),
-        (BLOCKED, said("false", "true")),
+        (said(IN_TURN, "true"), SENT),
+        (said(ALL, "false"), SENT),
+        (said('"10111111"', "false"), SENT),
+        (said('"00000000"', "false"), SENT),
+        (BLOCKED, said(ALL, "false")),
+        (BLOCKED, said('"11111110"', "true")),
         (BLOCKED.replace("}", ", more: 1}"), SENT),
-        (said('"false"', "false"), SENT),
+        (said(IN_TURN, "0"), SENT),
+        (said("10101010", "false"), SENT),
         (BLOCKED.replace("check", "other"), SENT),
         ("null", SENT),
-        (BLOCKED, said("1", "true")),
     ],
 )
 def test_an_unclear_answer_asks_first(mockup: Page, tested: str, control: str) -> None:
@@ -91,8 +94,9 @@ def test_an_unclear_answer_asks_first(mockup: Page, tested: str, control: str) -
     assert len(asked) == 1
 
 
-def test_a_lost_request_is_no_proof(mockup: Page) -> None:
-    """In a browser that does not know the header."""
+@pytest.mark.parametrize("losses", [1, 2, 8])
+def test_lost_requests_are_no_proof(mockup: Page, losses: int) -> None:
+    """In a browser that does not know the header and is slow to find an address with WebRTC."""
     lost: list[str] = []
 
     def unknown(route: Route) -> None:
@@ -102,17 +106,20 @@ def test_a_lost_request_is_no_proof(mockup: Page) -> None:
         route.fulfill(response=response, headers=headers)
 
     def lose(route: Route) -> None:
-        if "/index.html" in (route.request.frame.url or ""):
+        if "/index.html" in (route.request.frame.url or "") and len(lost) < losses:
             lost.append(route.request.url)
             route.abort("connectionreset")
         else:
             route.continue_()
 
+    mockup.add_init_script("""if (location.pathname === "/page/check/index.html")
+        RTCPeerConnection.prototype.createOffer = () => new Promise(() => {})""")
     mockup.route("**/page/check/index.html", unknown)
     mockup.route("**/health", lose)
+    mockup.route("**/page/check/refused", lose)
     mockup.goto("/d/mockup")
     expect(mockup.get_by_role("button", name="Show anyway")).to_be_visible()
-    assert len(lost) == 1
+    assert len(lost) == losses
 
 
 def test_only_the_test_frame_is_heard(mockup: Page) -> None:

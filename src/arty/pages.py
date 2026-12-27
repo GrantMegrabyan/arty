@@ -15,18 +15,21 @@ KEY = re.compile("([a-z0-9-]{1,80})[.]([0-9]{1,18})[.]([0-9]{1,18})[.]([0-9a-f]{
 SITE = Path(__file__).with_name("site")
 STORAGE = (SITE / "storage.js").read_text()
 CHECK = """<!doctype html><script>
+const ask = url => fetch(url, {mode: "no-cors", cache: "no-store"}).then(() => 1, () => 0)
 const wait = new Promise(done => setTimeout(done, 1000, false))
-const sent = fetch("HEALTH", {mode: "no-cors", cache: "no-store"}).then(() => true, () => false)
 const found = new Promise((done, failed) => {
     const c = new RTCPeerConnection
     c.onicecandidate = e => { if (e.candidate?.candidate) done(true) }
     c.createDataChannel("")
     c.createOffer().then(offer => c.setLocalDescription(offer)).catch(failed)
-}).catch(() => false)
-Promise.all([sent, Promise.race([found, wait])]).then(([sent, found]) =>
-    parent.postMessage({arty: "check", sent, found}, "*"))
+}).catch(() => false);
+(async () => {
+    let answers = ""
+    for (let n = 0; n < 4; n++) answers += await ask("ALLOWED") + "" + await ask("REFUSED")
+    parent.postMessage({arty: "check", answers, found: await Promise.race([found, wait])}, "*")
+})()
 </script>"""
-CHECKS = {"index.html": {"Connection-Allowlist": "()"}, "control.html": {}}
+CHECKS = ("index.html", "control.html")
 
 
 class Keys:
@@ -72,16 +75,17 @@ def headers(base_url: str, key: str) -> dict[str, str]:
 
 
 def check(name: str, base_url: str) -> tuple[bytes, dict[str, str]]:
-    health = f"{base_url}/health"
-    return CHECK.replace("HEALTH", health).encode(), {
+    allowed, refused = f"{base_url}/health", f"{base_url}/page/check/refused"
+    html = CHECK.replace("ALLOWED", allowed).replace("REFUSED", refused)
+    return html.encode(), {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": (
-            f"default-src 'none'; script-src 'unsafe-inline'; connect-src {health}; "
+            f"default-src 'none'; script-src 'unsafe-inline'; connect-src {allowed} {refused}; "
             f"form-action 'none'; base-uri 'none'; frame-ancestors {base_url}; "
             "sandbox allow-scripts"
         ),
         "Referrer-Policy": "no-referrer",
-        **CHECKS[name],
+        **({"Connection-Allowlist": f'("{allowed}")'} if name == "index.html" else {}),
     }
 
 
