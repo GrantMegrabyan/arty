@@ -187,8 +187,12 @@ def test_the_page_can_be_used_again_after_a_comment(mockup: Page, server: Server
     mockup.locator("textarea").fill("A comment")
     mockup.locator(".panel .conversation").click()
     mockup.locator("textarea").press("End")
-    for _ in range(2):
-        mockup.mouse.click(300, 55)
+    mockup.mouse.click(300, 55)
+    # Until a frame without inert is drawn, Chrome 158 sends clicks to arty and not to the page.
+    mockup.evaluate(
+        "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
+    )
+    mockup.mouse.click(300, 55)
     mockup.keyboard.type(" and after")
     expect(field).to_have_value("Before and after")
     expect(mockup.locator("textarea")).to_have_value("A comment")

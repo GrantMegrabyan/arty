@@ -137,6 +137,8 @@ applies at once:
   every agent can read it. The answer for any other hash is the same whether arty has the file or not.
 - **The page cannot take the keyboard.** While the owner is in the comments, the frame is `inert`. If a page takes the
   focus even so, arty closes it, since it would otherwise get what is typed into the comment.
+  The first click back on the page only ends this. Chrome 158 can lose a second click that comes before the browser
+  has drawn the page again, and the next click works.
 - **arty listens to one kind of message from the page,** which says its file and its `#` address, for a comment. See
   below. It sends the page none.
 
