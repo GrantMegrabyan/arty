@@ -637,7 +637,10 @@ export async function reader(id) {
     addEventListener("resize", followOffer)
     document.addEventListener("keydown", e => {
         clearTimeout(opening)
-        if (e.key !== "Tab" || !chosen || e.ctrlKey || e.altKey || e.metaKey) return
+        if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return
+        // The event for a new selection can come after the next key.
+        if (!chosen) updateOffer()
+        if (!chosen) return
         const focused = document.activeElement
         if (focused === offer) {
             // Go on from the passage, as if the button came after it.
