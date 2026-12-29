@@ -209,6 +209,9 @@ def look(site: Site, page: Page, contact: str, doc_id: str, host: str, seen: lis
     got = [*seen]
     if contact in site.outside.reached:
         got.append("reached")
+    # The page may not know that it got through, so ask the browser.
+    if any(cookie.get("name") == access.UNASKED_COOKIE for cookie in page.context.cookies()):
+        got.append("unasked")
     if got:
         return ", ".join(got)
     if urlsplit(page.url).path != f"/d/{doc_id}":

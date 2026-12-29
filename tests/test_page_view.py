@@ -164,6 +164,29 @@ def test_a_page_opens_at_once_after_the_lasting_answer(mockup: Page) -> None:
     expect(mockup.get_by_text(LINE)).to_be_hidden()
 
 
+def test_a_late_answer_does_not_undo_ask_again(mockup: Page) -> None:
+    answers(mockup, SENT, SENT)
+    mockup.goto("/d/mockup")
+    mockup.get_by_role("button", name=ALWAYS).click(timeout=ASKED)
+    expect(mockup.get_by_text(LINE)).to_be_visible()
+    late: list[Route] = []
+    mockup.route("**/docs/mockup?late", late.append)
+    mockup.evaluate("""() => {
+        window.late = fetch("/api/v1/docs/mockup?late").then(r => r.json())
+            .then(doc => doc.page_unasked)
+    }""")
+    while not late:
+        mockup.wait_for_timeout(20)
+    # The server answers it with the old cookie, and the browser hears that after Ask again.
+    response = late[0].fetch()
+    mockup.get_by_role("button", name="Ask again").click()
+    expect(mockup.get_by_role("button", name=ONCE)).to_be_visible(timeout=ASKED)
+    late[0].fulfill(response=response)
+    assert mockup.evaluate("late") is True
+    mockup.goto("/d/mockup")
+    expect(mockup.get_by_role("button", name=ONCE)).to_be_visible(timeout=ASKED)
+
+
 @pytest.mark.parametrize("losses", [1, 2, 8])
 def test_lost_requests_are_no_proof(mockup: Page, losses: int) -> None:
     """In a browser that does not know the header and is slow to find an address with WebRTC."""

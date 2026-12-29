@@ -170,7 +170,7 @@ applies at once:
   storage, because Safari deletes what a script stored after a week without a visit. No script can read it, and it holds an
   HMAC with the hash of the owner's password as its key, so nobody can make one up. Only the owner's session can ask for it,
   from arty's own address. A page has neither, and a token is refused. The cookie lasts 400 days, the longest that
-  browsers allow, and each page opened starts them again. It outlives signing out, and a new password ends it. The page then
+  browsers allow. Reading a page does not renew it, or an answer still on its way could undo **Ask again**. It outlives signing out, and a new password ends it. The page then
   loads at once, while arty still tries the browser, and the bar's line goes if the browser holds the page after all.
 - **The address has a key,** an HMAC over the document, the version, the hashes of its files and an end 12
   hours later, with a secret that is new at each start. The frame sends no cookie, so the key stands in for

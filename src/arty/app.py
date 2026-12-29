@@ -348,14 +348,11 @@ def read_doc(call: Call) -> Answer:
         del doc["markdown"]
     if html != "0":
         render_comments(doc["threads"])
-    cookies: tuple[str, ...] = ()
     if doc["kind"] == "page" and doc["files"] and call.caller.kind == "person":
         key = call.keys.make(doc["id"], doc["version"], docs.hashes_of(doc))
         doc["page_url"] = f"{call.base_url}/page/{key}/{files.INDEX}"
         doc["page_unasked"] = access.is_unasked(call.db, call.unasked_cookie)
-        if doc["page_unasked"]:
-            cookies = (access.set_unasked(call.db),)
-    return Answer(HTTPStatus.OK, call.with_url(doc), cookies=cookies)
+    return Answer(HTTPStatus.OK, call.with_url(doc))
 
 
 def read_file(call: Call, version: int, output: str, kind_of_doc: str) -> Answer:

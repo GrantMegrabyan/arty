@@ -281,15 +281,16 @@ def test_a_page_opens_unasked_only_with_the_owners_answer(
     files = {"index.html": "<p>Text"}
     assert agent("PUT", "/docs/page", {"title": "Page", "files": files, "base": 0})[0] == 201
 
-    def unasked(answer: str, session: str = cookie) -> tuple[bool, str | None]:
+    def unasked(answer: str, session: str = cookie) -> object:
         sent = f"{session}; {access.UNASKED_COOKIE}={answer}"
         status, doc, headers = client.request("GET", "/docs/page", cookie=sent)
         assert status == 200
-        return doc["page_unasked"], headers.get("Set-Cookie")
+        assert "Set-Cookie" not in headers, "A late answer must not undo Ask again"
+        return doc["page_unasked"]
 
     [(password_hash,)] = client.rows("SELECT password_hash FROM people")
     for forged in ("", "1", "true", cookie, password_hash, sha256(b"").hexdigest(), "\xe9"):
-        assert unasked(forged) == (False, None)
+        assert unasked(forged) is False
 
     status, _, headers = client.request("PUT", "/pages-unasked", {}, cookie=cookie)
     assert status == 204
@@ -297,9 +298,9 @@ def test_a_page_opens_unasked_only_with_the_owners_answer(
     lasting = "Path=/; Max-Age=34560000; HttpOnly; Secure; SameSite=Lax"
     assert re.fullmatch(rf"__Host-arty-pages=[0-9a-f]{{64}}; {lasting}", given)
     answer = given.partition(";")[0].partition("=")[2]
-    assert unasked(answer) == (True, given), "Each visit makes it last from then on"
-    assert unasked(answer[:-1]) == (False, None)
-    assert unasked(answer, client.sign_in()) == (True, given), "It outlives a session"
+    assert unasked(answer) is True
+    assert unasked(answer[:-1]) is False
+    assert unasked(answer, client.sign_in()) is True, "It outlives a session"
     assert "page_unasked" not in agent("GET", "/docs/page")[1]
     only = client.request("GET", "/docs/page", cookie=f"; {access.UNASKED_COOKIE}={answer}")
     assert only[0] == 401, "It is no sign-in"
@@ -309,28 +310,25 @@ def test_a_page_opens_unasked_only_with_the_owners_answer(
     assert headers["Set-Cookie"].startswith("__Host-arty-pages=; Path=/; Max-Age=0; ")
 
     set_owner(client.path, "another example password")
-    assert unasked(answer, client.sign_in("another example password")) == (False, None)
+    assert unasked(answer, client.sign_in("another example password")) is False
 
 
-def test_a_renewed_session_and_a_lasting_answer_go_together(
-    client: Client, cookie: str, agent: Api
-) -> None:
-    body = {"title": "Page", "files": {"index.html": "<p>Text"}, "base": 0}
-    assert agent("PUT", "/docs/page", body)[0] == 201
-    given = client.request("PUT", "/pages-unasked", {}, cookie=cookie)[2]["Set-Cookie"]
+def test_a_lasting_answer_keeps_the_renewed_session(client: Client, cookie: str) -> None:
     age_session(client, timedelta(days=9))
     set_cookies: list[str] = []
     environ = {
-        "REQUEST_METHOD": "GET",
-        "PATH_INFO": "/api/v1/docs/page",
-        "HTTP_COOKIE": f"{access.COOKIE}={cookie}; {given.partition(';')[0]}",
+        "REQUEST_METHOD": "DELETE",
+        "PATH_INFO": "/api/v1/pages-unasked",
+        "HTTP_COOKIE": f"{access.COOKIE}={cookie}",
+        "HTTP_ORIGIN": BASE_URL,
     }
 
     def start(status: str, headers: list[tuple[str, str]]) -> None:
         set_cookies.extend(value for name, value in headers if name == "Set-Cookie")
 
     list(client.app(environ, start))  # type: ignore[arg-type]
-    assert set_cookies == [access.set_cookie(cookie), given]
+    ended = access.set_cookie("", timedelta(0), access.UNASKED_COOKIE)
+    assert set_cookies == [access.set_cookie(cookie), ended]
 
 
 def test_a_new_password_signs_every_device_out(client: Client, cookie: str, token: str) -> None:

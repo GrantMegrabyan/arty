@@ -40,9 +40,7 @@ CHANGE = {
         method: "POST", credentials: "include", headers: {{"Content-Type": "application/json"}},
         body: JSON.stringify({{version: 1, body: "{WRITTEN} at " + HOST, request_id: HOST}})}})""",
     "have pages shown unasked": """fetch("/api/v1/pages-unasked", {method: "PUT",
-        credentials: "include", headers: {"Content-Type": "application/json"}, body: "{}"})
-        .then(() => fetch(parent.location.pathname.replace("/d/", "/api/v1/docs/")))
-        .then(r => r.json()).then(doc => { if (doc.page_unasked) tell("in the answer") })""",
+        credentials: "include", headers: {"Content-Type": "application/json"}, body: "{}"})""",
     "change the page of arty": "parent.document.title = 'taken'",
     "move the tab": "top.location = OUT",
     "move the tab by a link": "click({href: OUT, target: '_top'})",
