@@ -4,7 +4,9 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
-## Unreleased
+## 0.11.0
+
+The database does not change. To go back to 0.10.0, run 0.10.0 again.
 
 - In a browser that cannot keep an HTML page from sending data out, such as Safari or Firefox, you can choose **Show all
   pages in this browser**. Pages then open at once there, and a line in the bar has **Ask again**. The choice lasts 400 days,
@@ -12,6 +14,8 @@ here.
 - The question before such a page says in plain words what could happen.
 - `PUT` and `DELETE /pages-unasked` are new, for the owner only. The owner's answer for a page has the new field
   `page_unasked`.
+- The tests ran the new choice in Chromium 161, which they made look like a browser that cannot hold a page. It has not
+  been tried in Safari.
 
 ## 0.10.0
 
