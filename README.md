@@ -156,8 +156,9 @@ Clear the box beside it to comment on the whole page.
 The scripts of a mockup run in a locked frame and cannot reach your documents or your sign-in. While you
 write a comment, the page gets no clicks or keys. One click on it ends that, and the next one reaches the page. If
 you click twice very fast, you may have to click once more. Chrome 152 and newer also keep the page from sending
-anything to another server. In other browsers arty asks first, and you decide with **Show anyway**. Do not
-type anything private into a page there. arty never asks for your password inside a page.
+anything to another server. In other browsers a page could send what you type into it to somebody else, so type nothing private
+there. arty asks first. **Show this page** opens the one page, and **Show all pages in this browser** opens every page
+there from then on, with a line in the bar and **Ask again** to take it back. arty never asks for your password inside a page.
 
 The document list and discussions update every few seconds while the page is visible.
 When a new version arrives, choose **Read latest** when you are ready to switch. You can finish

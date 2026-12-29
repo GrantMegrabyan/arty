@@ -65,8 +65,9 @@ for 4, so expect the fourth row, as Firefox 162 showed for WebRTC. Run the attac
 **What is left:**
 
 - Without 4, a hostile page can send out its content and what you type. A second address changes nothing. So in
-  such a browser arty says this and loads the page only when you press **Show anyway**. The bar then
-  says "Do not type anything private into this page". arty trusts a browser only if a test frame,
+  such a browser arty says this and loads the page only when you press **Show this page**. The bar then
+  says "Do not type anything private into this page". **Show all pages in this browser** answers for good, and
+  [design.md](design.md#an-html-page) says how that is kept. arty trusts a browser only if a test frame,
   `/page/check/index.html` with an empty allowlist, is refused a request that arty itself can make. That told
   Chrome from Firefox.
 - A page can draw a false sign-in. The bar above it names the publisher and says that arty never asks for a

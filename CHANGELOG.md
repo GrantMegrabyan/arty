@@ -4,6 +4,15 @@ What changed in each version, and what to do when you upgrade. Versions follow
 [semantic versioning](https://semver.org). Before 1.0, any `0.x` version may break the API, and says so
 here.
 
+## Unreleased
+
+- In a browser that cannot keep an HTML page from sending data out, such as Safari or Firefox, you can choose **Show all
+  pages in this browser**. Pages then open at once there, and a line in the bar has **Ask again**. The choice lasts until 400
+  days pass without opening a page there, you set a new password or you clear the browser's cookies.
+- The question before such a page says in plain words what could happen.
+- `PUT` and `DELETE /pages-unasked` are new, for the owner only. The owner's answer for a page has the new field
+  `page_unasked`.
+
 ## 0.10.0
 
 The database changes. The upgrade does that by itself and leaves the old one beside it as

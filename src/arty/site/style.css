@@ -585,6 +585,9 @@ header > a.icon { width: auto; text-decoration: none; font-size: 12px; flex: non
 .page .caution { font-size: 12px; color: var(--muted); max-width: 50%; padding-block: 2px }
 .page .caution b { color: var(--ink) }
 .page .caution strong { display: block; color: var(--ink) }
+.page .unheld { display: block }
+.page .unheld button { min-height: 0; padding: 5px 8px; margin: -5px -8px; font: inherit; color: var(--accent); background: none;
+    text-decoration: underline }
 .page .older { display: block; color: var(--rust) }
 .page .revision { position: absolute; top: 100%; left: 0; width: auto }
 
@@ -594,6 +597,8 @@ header > a.icon { width: auto; text-decoration: none; font-size: 12px; flex: non
 .ask { place-self: center; max-width: 58ch; padding: 24px; line-height: 1.65 }
 .ask h2 { margin: 0; font-size: 16px }
 .ask p { margin: 12px 0 20px; color: var(--muted) }
+.choices { display: flex; flex-wrap: wrap; gap: 8px }
+.choices button:not(.primary) { border: 1px solid var(--line); padding-inline: 20px }
 
 .page > .panel {
     z-index: 2; justify-self: end; width: 320px; padding: 0 12px;

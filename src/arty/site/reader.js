@@ -210,7 +210,13 @@ export async function reader(id) {
             page ? ". arty never asks for your password here." : "")
         const warning = el("strong", "", " Do not type anything private into this page.")
         warning.hidden = true
-        caution.append(warning)
+        const unheld = el("span", "unheld", "This page could send out what you type. ",
+            button("Ask again", e => run(e.target, error, async () => {
+                await api("pages-unasked", "DELETE")
+                check()
+            })))
+        unheld.hidden = true
+        caution.append(warning, unheld)
         const comments = icon(button("", () => showPanel(panel.hidden)), "panel", "Comments")
         comments.ariaExpanded = "false"
         panel.showing = shown => { comments.ariaExpanded = String(shown) }
@@ -266,9 +272,12 @@ export async function reader(id) {
         document.addEventListener("pointerdown", e => {
             if (!panel.contains(e.target)) stage.inert = false
         }, true)
+        let turn = 0
         const load = async () => {
+            const mine = ++turn
             // The key in the address ends after some hours, so take a new one.
             const fresh = await api(path + "?html=comments&version=" + doc.version)
+            if (mine !== turn) return
             if (!fresh.page_url) return showDropped()
             const frame = pageFrame(fresh.page_url, doc.title)
             deafen?.()
@@ -277,18 +286,41 @@ export async function reader(id) {
             deafen = hearPlace(frame, fresh.files, place => { said = place },
                 () => shut("It sent arty too many messages. What you wrote is still there."))
         }
-        stage.append(el("p", "ask", "Checking what this browser can hold back…"))
-        holds().then(held => {
-            const show = button("Show anyway", () => run(show, error, async () => {
-                warning.hidden = false
-                await load()
-            }), "primary")
-            if (held) return load().catch(e => { error.textContent = e.message })
-            stage.replaceChildren(el("div", "ask",
-                el("h2", "", "This browser cannot keep the page from sending data out"),
-                el("p", "", "The page can send what it holds, and what you type into it, to another server. " +
-                    "It cannot reach your documents or your sign-in."), show))
-        })
+        const failed = e => { error.textContent = e.message }
+        const ask = () => {
+            const choice = (label, line, answer, cls) => {
+                const b = button(label, () => run(b, error, async () => {
+                    await answer?.()
+                    line.hidden = false
+                    await load()
+                }), cls)
+                return b
+            }
+            stage.replaceChildren(el("div", "ask", el("h2", "", "Show this page?"),
+                el("p", "", "An agent made this page. It cannot get at your documents or your sign-in. " +
+                    "But in this browser it could send what you type into it to somebody else, " +
+                    "so type nothing private there."),
+                el("div", "choices", choice("Show this page", warning, null, "primary"),
+                    choice("Show all pages in this browser", unheld, () => api("pages-unasked", "PUT")))))
+        }
+        const check = () => {
+            const mine = ++turn
+            deafen?.()
+            said = null
+            warning.hidden = unheld.hidden = true
+            stage.replaceChildren(el("p", "ask", "Checking what this browser can hold back…"))
+            holds().then(held => {
+                if (mine !== turn) return
+                if (held) load().catch(failed)
+                else ask()
+            })
+        }
+        // The server says whether the owner answered for good here, from a cookie no script can read.
+        if (doc.page_unasked) {
+            unheld.hidden = false
+            load().catch(failed)
+            holds().then(held => { if (held) unheld.hidden = true })
+        } else check()
     }
     function showDropped() {
         stage.replaceChildren(el("div", "ask", el("h2", "", "The files of this version were dropped"),

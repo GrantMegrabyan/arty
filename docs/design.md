@@ -166,6 +166,12 @@ applies at once:
   if every second request fails in the first frame and none in the second. A lost connection does not
   leave that pattern. Both frames also let WebRTC look for this computer's own address, and only the second may
   find it. In every other case arty asks, and the bar then warns.
+- **The owner can answer for good,** for one browser. The answer is a cookie from the server and not in the browser's
+  storage, because Safari deletes what a script stored after a week without a visit. No script can read it, and it holds an
+  HMAC with the hash of the owner's password as its key, so nobody can make one up. Only the owner's session can ask for it,
+  from arty's own address. A page has neither, and a token is refused. The cookie lasts 400 days, the longest that
+  browsers allow, and each page opened starts them again. It outlives signing out, and a new password ends it. The page then
+  loads at once, while arty still tries the browser, and the bar's line goes if the browser holds the page after all.
 - **The address has a key,** an HMAC over the document, the version, the hashes of its files and an end 12
   hours later, with a secret that is new at each start. The frame sends no cookie, so the key stands in for
   it. It opens the files of that one version.

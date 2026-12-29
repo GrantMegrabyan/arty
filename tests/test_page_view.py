@@ -1,6 +1,7 @@
 """Reading an HTML page: the frame, the question before it, and the comments over it."""
 
 import json
+import time
 
 import pytest
 from conftest import Api
@@ -10,6 +11,8 @@ from test_pages import browser, page, server, visitor  # noqa: F401
 
 HTML = "<!doctype html><title>Mockup</title><h1>Settings</h1><p id=v>One"
 CAUTION = "Do not type anything private into this page"
+ONCE, ALWAYS = "Show this page", "Show all pages in this browser"
+LINE = "This page could send out what you type."
 ASKED = 8000  # arty itself waits up to 5 seconds for its test frames.
 WIDTHS = pytest.mark.parametrize("width", [390, 1360])
 
@@ -54,7 +57,8 @@ def test_a_browser_that_holds_the_page_shows_it(mockup: Page, server: Server, wi
     expect(frame).to_have_attribute("sandbox", "allow-scripts allow-forms")
     expect(mockup.get_by_text("arty never asks for your password here")).to_be_attached()
     expect(mockup.get_by_text(CAUTION)).to_be_hidden()
-    expect(mockup.get_by_text("Show anyway")).to_have_count(0)
+    expect(mockup.get_by_text(ONCE)).to_have_count(0)
+    expect(mockup.get_by_text(LINE)).to_be_hidden()
     expect(mockup.locator("iframe")).to_have_count(1)
     box = frame.bounding_box()
     assert box and box["width"] == width and box["x"] == 0 and box["height"] > 680
@@ -85,7 +89,7 @@ def test_an_unclear_answer_asks_first(mockup: Page, tested: str, control: str) -
     mockup.on("request", lambda r: asked.append(r.url) if "/page/mockup" in r.url else None)
     answers(mockup, tested, control)
     mockup.goto("/d/mockup")
-    show = mockup.get_by_role("button", name="Show anyway")
+    show = mockup.get_by_role("button", name=ONCE)
     expect(show).to_be_visible(timeout=ASKED)
     expect(mockup.get_by_text(CAUTION)).to_be_hidden()
     assert not asked and mockup.locator(".stage iframe").count() == 0
@@ -93,6 +97,71 @@ def test_an_unclear_answer_asks_first(mockup: Page, tested: str, control: str) -
     expect(mockup.frame_locator(".stage iframe").locator("h1")).to_have_text("Settings")
     expect(mockup.get_by_text(CAUTION)).to_be_visible()
     assert len(asked) == 1
+
+
+@WIDTHS
+def test_the_question_can_be_answered_for_good(mockup: Page, server: Server, width: int) -> None:  # noqa: F811
+    publish_other = {"title": "Other", "files": {"index.html": HTML}, "base": 0}
+    assert server.agent("PUT", "/docs/other", publish_other)[0] == 201
+    mockup.set_viewport_size({"width": width, "height": 800})
+    answers(mockup, SENT, SENT)
+    shown = mockup.frame_locator(".stage iframe").locator("h1")
+    mockup.goto("/d/mockup")
+    mockup.get_by_role("button", name=ONCE).click(timeout=ASKED)
+    expect(shown).to_have_text("Settings")
+    expect(mockup.get_by_text(LINE)).to_be_hidden()
+    mockup.reload()
+    mockup.get_by_role("button", name=ALWAYS).click(timeout=ASKED)
+    for doc_id in ("mockup", "other"):
+        if doc_id == "other":
+            mockup.goto("/d/other")
+        expect(shown).to_have_text("Settings")
+        line = mockup.get_by_text(LINE)
+        expect(line).to_be_visible()
+        expect(mockup.get_by_text(CAUTION)).to_be_hidden()
+        expect(mockup.get_by_role("button", name=ALWAYS)).to_have_count(0)
+        said, frame = line.bounding_box(), mockup.locator(".stage iframe").bounding_box()
+        assert said and frame and said["y"] + said["height"] <= frame["y"]
+        assert frame["y"] + frame["height"] == 800
+        assert mockup.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    [kept] = [c for c in mockup.context.cookies() if c.get("name") == "__Host-arty-pages"]
+    assert kept["httpOnly"] and kept["secure"] and kept["expires"] > time.time() + 399 * 86400
+    assert "arty" not in mockup.evaluate("document.cookie + JSON.stringify(localStorage)")
+
+    mockup.get_by_role("button", name="Ask again").click()
+    expect(mockup.get_by_role("button", name=ONCE)).to_be_visible(timeout=ASKED)
+    expect(mockup.locator(".stage iframe")).to_have_count(0)
+    expect(mockup.get_by_text(LINE)).to_be_hidden()
+    mockup.goto("/d/mockup")
+    expect(mockup.get_by_role("button", name=ONCE)).to_be_visible(timeout=ASKED)
+
+
+def test_a_lasting_answer_that_fails_shows_nothing(mockup: Page, server: Server) -> None:  # noqa: F811
+    answers(mockup, SENT, SENT)
+    mockup.goto("/d/mockup")
+    always = mockup.get_by_role("button", name=ALWAYS)
+    expect(always).to_be_visible(timeout=ASKED)
+    server.fail = "pages-unasked"
+    always.click()
+    expect(mockup.get_by_role("alert").first).to_have_text("Try again shortly.")
+    expect(always).to_be_enabled()
+    expect(mockup.locator(".stage iframe")).to_have_count(0)
+    expect(mockup.get_by_text(LINE)).to_be_hidden()
+
+
+def test_a_page_opens_at_once_after_the_lasting_answer(mockup: Page) -> None:
+    """The check still runs, and the line goes if the browser turns out to hold the page."""
+    mockup.evaluate("""fetch("/api/v1/pages-unasked", {method: "PUT", body: "{}",
+        headers: {"Content-Type": "application/json"}})""")
+    waiting: list[Route] = []
+    mockup.route("**/page/check/*.html", waiting.append)
+    mockup.goto("/d/mockup")
+    expect(mockup.frame_locator(".stage iframe").locator("h1")).to_have_text("Settings")
+    expect(mockup.get_by_text(LINE)).to_be_visible()
+    assert len(waiting) == 2
+    for route in waiting:
+        route.continue_()
+    expect(mockup.get_by_text(LINE)).to_be_hidden()
 
 
 @pytest.mark.parametrize("losses", [1, 2, 8])
@@ -119,7 +188,7 @@ def test_lost_requests_are_no_proof(mockup: Page, losses: int) -> None:
     mockup.route("**/health", lose)
     mockup.route("**/page/check/refused", lose)
     mockup.goto("/d/mockup")
-    expect(mockup.get_by_role("button", name="Show anyway")).to_be_visible(timeout=ASKED)
+    expect(mockup.get_by_role("button", name=ONCE)).to_be_visible(timeout=ASKED)
     assert len(lost) == losses
 
 
@@ -130,7 +199,7 @@ def test_only_the_test_frame_is_heard(mockup: Page) -> None:
     mockup.route("**/page/check/index.html", silent)
     mockup.add_init_script(f"if (top === self) setInterval(() => postMessage({BLOCKED}, '*'), 50)")
     mockup.goto("/d/mockup")
-    expect(mockup.get_by_role("button", name="Show anyway")).to_be_visible(timeout=ASKED)
+    expect(mockup.get_by_role("button", name=ONCE)).to_be_visible(timeout=ASKED)
 
 
 def test_show_anyway_takes_a_new_address(mockup: Page) -> None:
@@ -143,7 +212,7 @@ def test_show_anyway_takes_a_new_address(mockup: Page) -> None:
     answers(mockup, SENT, SENT)
     mockup.route("**/docs/mockup?html=1", stale)
     mockup.goto("/d/mockup")
-    mockup.get_by_role("button", name="Show anyway").click(timeout=ASKED)
+    mockup.get_by_role("button", name=ONCE).click(timeout=ASKED)
     expect(mockup.frame_locator(".stage iframe").locator("h1")).to_have_text("Settings")
 
 
@@ -279,7 +348,7 @@ def test_files_dropped_while_the_page_loads(mockup: Page, server: Server) -> Non
     publish(server.agent, HTML.replace("One", "Two"), 1)
     answers(mockup, SENT, SENT)
     mockup.goto("/d/mockup?version=1")
-    show = mockup.get_by_role("button", name="Show anyway")
+    show = mockup.get_by_role("button", name=ONCE)
     expect(show).to_be_visible(timeout=ASKED)
     status = mockup.evaluate(
         "fetch('/api/v1/docs/mockup/versions/1/files', {method: 'DELETE'}).then(r => r.status)"

@@ -7,6 +7,8 @@ For a shorter guide to hand to an agent, see [agents.md](agents.md).
 | --- | --- | --- |
 | `POST /session` | Anyone | Signs the owner in with `{"password": "…"}` and sets a cookie. 204 |
 | `DELETE /session` | Owner | Signs this device out. 204 |
+| `PUT /pages-unasked` | Owner | Has HTML pages shown unasked in this browser, by a cookie. Send `{}`. 204 |
+| `DELETE /pages-unasked` | Owner | Has arty ask again in this browser. 204 |
 | `GET /me` | Both | Says who you are: `{"kind": "agent", "name": "builder"}` |
 | `GET /tokens` | Owner | Lists the tokens, without their secret part |
 | `POST /tokens` | Owner | Makes a token for `{"agent": "builder"}`. The answer is the only time it is shown. 201 |
@@ -125,6 +127,7 @@ jq -n --rawfile page mockup.html '{title: "Settings", files: {"index.html": $pag
 - **Reading:** `GET /docs/{id}` has `"kind": "page"`, an empty `markdown` and the SHA-256 of each file as
   `"files": {"index.html": {"sha256": "…"}}`. The owner also gets `page_url`, the address for arty's frame. It
   ends after 12 hours or when the server restarts, and opened directly it leads to the document.
+  `page_unasked`, also for the owner only, says whether this browser shows pages unasked.
 - **The source** is at `?format=raw&file=index.html`, always as plain text. With `format=download` it
   is an attachment named `{id}.html`. `file` may be left out. A picture or a font is an attachment either way.
 

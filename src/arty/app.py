@@ -4,7 +4,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -57,6 +57,7 @@ class Call:
     db: sqlite3.Connection
     caller: Caller
     cookie: str
+    unasked_cookie: str
     path: dict[str, str]
     body: dict[str, object]
     data: bytes
@@ -158,6 +159,7 @@ class Answer:
     status: HTTPStatus
     body: object = None
     headers: dict[str, str] = field(default_factory=dict)
+    cookies: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -227,12 +229,20 @@ def upload(call: Call) -> Answer:
 
 def sign_in(call: Call) -> Answer:
     cookie = call.sign_in(call.db, call.text("password"))
-    return Answer(HTTPStatus.NO_CONTENT, headers=access.set_cookie(cookie))
+    return Answer(HTTPStatus.NO_CONTENT, cookies=(access.set_cookie(cookie),))
 
 
 def sign_out(call: Call) -> Answer:
     access.end_session(call.db, call.cookie)
-    return Answer(HTTPStatus.NO_CONTENT, headers=access.set_cookie("", timedelta(0)))
+    return Answer(HTTPStatus.NO_CONTENT, cookies=(access.set_cookie("", timedelta(0)),))
+
+
+def stop_asking(call: Call) -> Answer:
+    return Answer(HTTPStatus.NO_CONTENT, cookies=(access.set_unasked(call.db),))
+
+
+def ask_again(call: Call) -> Answer:
+    return Answer(HTTPStatus.NO_CONTENT, cookies=(access.set_unasked(call.db, False),))
 
 
 def me(call: Call) -> Answer:
@@ -338,10 +348,14 @@ def read_doc(call: Call) -> Answer:
         del doc["markdown"]
     if html != "0":
         render_comments(doc["threads"])
+    cookies: tuple[str, ...] = ()
     if doc["kind"] == "page" and doc["files"] and call.caller.kind == "person":
         key = call.keys.make(doc["id"], doc["version"], docs.hashes_of(doc))
         doc["page_url"] = f"{call.base_url}/page/{key}/{files.INDEX}"
-    return Answer(HTTPStatus.OK, call.with_url(doc))
+        doc["page_unasked"] = access.is_unasked(call.db, call.unasked_cookie)
+        if doc["page_unasked"]:
+            cookies = (access.set_unasked(call.db),)
+    return Answer(HTTPStatus.OK, call.with_url(doc), cookies=cookies)
 
 
 def read_file(call: Call, version: int, output: str, kind_of_doc: str) -> Answer:
@@ -435,6 +449,8 @@ def read_events(call: Call) -> Answer:
 ROUTES: Sequence[Route] = (
     Route("POST", "/session", Who.ANYONE, sign_in),
     Route("DELETE", "/session", Who.OWNER, sign_out),
+    Route("PUT", "/pages-unasked", Who.OWNER, stop_asking),
+    Route("DELETE", "/pages-unasked", Who.OWNER, ask_again),
     Route("GET", "/me", Who.BOTH, me),
     Route("GET", "/tokens", Who.OWNER, list_tokens),
     Route("POST", "/tokens", Who.OWNER, make_token),
@@ -487,7 +503,10 @@ def create_app(database: Path, base_url: str) -> "WSGIApplication":
         elif answer.status != HTTPStatus.NO_CONTENT:
             body = json.dumps(answer.body, separators=(",", ":")).encode()
             headers |= {"Content-Type": "application/json", "Content-Length": str(len(body))}
-        start_response(f"{answer.status.value} {answer.status.phrase}", list(headers.items()))
+        start_response(
+            f"{answer.status.value} {answer.status.phrase}",
+            [*headers.items(), *(("Set-Cookie", cookie) for cookie in answer.cookies)],
+        )
         return [body]
 
     return app
@@ -526,17 +545,20 @@ def respond(
             continue
         with closing(db.connect(database)) as connection:
             caller = access.admit(connection, environ, route.who, base_url)
-            cookie, headers = access.session_cookie(environ), {}
+            cookie = access.read_cookie(environ)
+            cookies: tuple[str, ...] = ()
             if caller.kind == "person" and access.renew_session(connection, cookie):
-                headers = access.set_cookie(cookie)
+                cookies = (access.set_cookie(cookie),)
             data = b"" if method == "GET" else read_body(environ, route)
             body = read_json(data) if data and route.media_type == "application/json" else {}
             query = read_query(environ)
+            unasked = access.read_cookie(environ, access.UNASKED_COOKIE)
             call = Call(
-                connection, caller, cookie, parts, body, data, query, checker, base_url, keys
+                *(connection, caller, cookie, unasked, parts, body, data, query),
+                *(checker, base_url, keys),
             )
             answer = route.handle(call)
-            return Answer(answer.status, answer.body, {**headers, **answer.headers})
+            return replace(answer, cookies=cookies + answer.cookies)
     raise access.not_found("page")
 
 

@@ -19,7 +19,9 @@ log = logging.getLogger(__name__)
 
 OWNER = 1
 COOKIE = "__Host-arty"
+UNASKED_COOKIE = "__Host-arty-pages"
 SESSION_LIFE = timedelta(days=180)
+UNASKED_LIFE = timedelta(days=400)  # The longest a browser keeps a cookie.
 NOTE_USE_EVERY = timedelta(hours=1)
 SECONDS_PER_PASSWORD = 1.0
 MAX_WAITING = 5
@@ -74,7 +76,7 @@ def admit(db: sqlite3.Connection, environ: "WSGIEnvironment", who: Who, base_url
         if who is not Who.BOTH:
             raise Refused(HTTPStatus.FORBIDDEN, "forbidden", "Only the owner can do this.")
         return agent
-    caller = NOBODY if who is Who.ANYONE else find_person(db, session_cookie(environ))
+    caller = NOBODY if who is Who.ANYONE else find_person(db, read_cookie(environ))
     if caller is None:
         raise Refused(HTTPStatus.UNAUTHORIZED, "unauthorized", "Sign in first.")
     if environ["REQUEST_METHOD"] != "GET" and environ.get("HTTP_ORIGIN") != base_url:
@@ -123,19 +125,35 @@ def end_session(db: sqlite3.Connection, cookie: str) -> None:
     db.execute("DELETE FROM sessions WHERE hash = ?", (digest(cookie),))
 
 
-def session_cookie(environ: "WSGIEnvironment") -> str:
+def read_cookie(environ: "WSGIEnvironment", wanted: str = COOKIE) -> str:
     for part in environ.get("HTTP_COOKIE", "").split(";"):
         name, _, value = part.strip().partition("=")
-        if name == COOKIE:
+        if name == wanted:
             return str(value)
     return ""
 
 
-def set_cookie(value: str, life: timedelta = SESSION_LIFE) -> dict[str, str]:
+def set_cookie(value: str, life: timedelta = SESSION_LIFE, name: str = COOKIE) -> str:
     age = int(life.total_seconds())
-    return {
-        "Set-Cookie": f"{COOKIE}={value}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"
-    }
+    return f"{name}={value}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"
+
+
+def unasked_proof(db: sqlite3.Connection) -> str:
+    """What the cookie of a browser that shows pages unasked holds. A new password changes it."""
+    [password_hash] = db.execute(
+        "SELECT password_hash FROM people WHERE id = ?", (OWNER,)
+    ).fetchone()
+    return hmac.new(password_hash.encode(), b"pages unasked", hashlib.sha256).hexdigest()
+
+
+def is_unasked(db: sqlite3.Connection, cookie: str) -> bool:
+    return hmac.compare_digest(cookie.encode(), unasked_proof(db).encode())
+
+
+def set_unasked(db: sqlite3.Connection, unasked: bool = True) -> str:
+    if unasked:
+        return set_cookie(unasked_proof(db), UNASKED_LIFE, UNASKED_COOKIE)
+    return set_cookie("", timedelta(0), UNASKED_COOKIE)
 
 
 class SignIn:
